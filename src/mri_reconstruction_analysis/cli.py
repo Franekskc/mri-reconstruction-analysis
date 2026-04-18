@@ -5,6 +5,8 @@ from pathlib import Path
 
 import typer
 
+from mri_reconstruction_analysis.const import DATA_DIR
+
 app = typer.Typer(
     help="Main command-line tool for MRI image analysis and reconstruction."
 )
@@ -21,7 +23,7 @@ class ModelType(str, Enum):
 def train(
     model: ModelType = typer.Option(..., help="Type of model to train."),
     data_dir: Path = typer.Option(
-        Path("data/files"), help="Path to the training data directory."
+        DATA_DIR, help="Path to the training data directory."
     ),
     epochs: int = typer.Option(5, help="Number of training epochs."),
     batch_size: int = typer.Option(1, help="Batch size per training step."),
@@ -49,7 +51,7 @@ def evaluate(
         ..., help="Path to the .pth file containing model weights."
     ),
     data_dir: Path = typer.Option(
-        Path("data/files"), help="Path to the testing data directory."
+        DATA_DIR, help="Path to the testing data directory."
     ),
 ):
     """Evaluate a trained model and calculates metrics."""
@@ -66,7 +68,7 @@ def visualize(
         ..., help="Path to the .pth file containing model weights."
     ),
     data_dir: Path = typer.Option(
-        Path("data/files"), help="Path to the data directory to draw a sample from."
+        DATA_DIR, help="Path to the data directory to draw a sample from."
     ),
 ):
     """Generate and displays a reconstruction comparison for a single image."""
