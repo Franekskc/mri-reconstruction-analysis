@@ -18,6 +18,9 @@ dependencies = [
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
+[project.scripts]
+# CLI
+cli = "mri_reconstruction_analysis.cli:app"
 
 [tool.ruff]
 include = ["pyproject.toml", "src/**/*.py", "scripts/**/*.py"]
