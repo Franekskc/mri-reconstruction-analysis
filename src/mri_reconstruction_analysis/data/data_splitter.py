@@ -3,7 +3,7 @@
 This module provides functionality to create train/validation and test splits from a
 directory of .h5 files, using stratification based on contrast type and health status.
 It also supports optional subsetting of the dataset for faster experimentation.
-The resulting splits are saved in a JSON manifest file.
+The resulting splits are saved in a JSON file.
 """
 
 import json
@@ -16,18 +16,28 @@ from sklearn.model_selection import StratifiedGroupKFold
 from mri_reconstruction_analysis.const import SEED
 
 
-def create_data_manifest(
+def create_data_splits(
     data_dir: Path,
     annotations_file: Path,
     output_file: Path,
     test_size: float = 0.2,
     subset_fraction: float = 1.0,
 ) -> tuple[int, int]:
-    """Create a data manifest for train/validation and test splits.
+    """Create a data split for train/validation and test splits.
 
     Scans the directory, reads annotations from CSV to create super-classes,
     optionally reduces the dataset size, performs a stratified split,
-    and saves the result to a JSON manifest. Missing annotations imply a normal scan.
+    and saves the result to a JSON file. Missing annotations imply a normal scan.
+
+    Args:
+        data_dir: Directory containing .h5 MRI data files.
+        annotations_file: Path to CSV file with disease/lesion labels.
+        output_file: Path where the JSON file will be saved.
+        test_size: Fraction of data to use for test split.
+        subset_fraction: Fraction of dataset to use for experimentation.
+
+    Returns:
+        tuple: (num_train_val, num_test) - counts of files in each split.
     """
     # Load the CSV annotations
     try:
@@ -104,13 +114,13 @@ def create_data_manifest(
         sgkf_test.split(X=dummy_x, y=stratification_classes, groups=patient_ids)
     )
 
-    # === Save to JSON Manifest ===
-    split_manifest = {
+    # === Save to JSON file ===
+    split_dict = {
         "train_val": files[train_val_idx].tolist(),
         "test": files[test_idx].tolist(),
     }
 
     with open(output_file, "w") as f:
-        json.dump(split_manifest, f, indent=4)
+        json.dump(split_dict, f, indent=4)
 
-    return len(split_manifest["train_val"]), len(split_manifest["test"])
+    return len(split_dict["train_val"]), len(split_dict["test"])

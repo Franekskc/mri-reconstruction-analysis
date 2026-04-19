@@ -6,7 +6,7 @@ from pathlib import Path
 import typer
 
 from mri_reconstruction_analysis.const import ANNOTATIONS_FILE, DATA_DIR, MRI_FILES_DIR
-from mri_reconstruction_analysis.data_handle.data_splitter import create_data_manifest
+from mri_reconstruction_analysis.data.data_splitter import create_data_splits
 
 app = typer.Typer(
     help="Main command-line tool for MRI image analysis and reconstruction."
@@ -38,7 +38,7 @@ def generate_split(
     data_dir: Path = typer.Option(
         MRI_FILES_DIR, help="Path to the directory with .h5 files."
     ),
-    output_file: Path = typer.Option(None, help="Output JSON manifest file name."),
+    output_file: Path = typer.Option(None, help="Output JSON splits file name."),
     test_size: float = typer.Option(
         0.2, help="Fraction of data for the final test vault."
     ),
@@ -47,7 +47,7 @@ def generate_split(
         help="Fraction of TOTAL data to use for tuning/development.",
     ),
 ):
-    """Generate a reproducible, stratified train/test split manifest (JSON)."""
+    """Generate a reproducible, stratified train/test split (JSON)."""
     typer.secho(f"Analyzing dataset in: {data_dir}", fg=typer.colors.CYAN)
 
     # Extract the raw float value from the Enum
@@ -58,7 +58,7 @@ def generate_split(
         output_file = DATA_DIR / f"data_split_{subset_fraction.name}.json"
 
     try:
-        train_count, test_count = create_data_manifest(
+        train_count, test_count = create_data_splits(
             data_dir=data_dir,
             annotations_file=annotation_file,
             output_file=output_file,

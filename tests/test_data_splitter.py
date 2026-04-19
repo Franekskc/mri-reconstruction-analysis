@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from mri_reconstruction_analysis.data_handle.data_splitter import create_data_manifest
+from mri_reconstruction_analysis.data.data_splitter import create_data_splits
 
 
 @pytest.fixture
@@ -47,7 +47,7 @@ def test_create_data_manifest_full_dataset(
     data_dir, csv_path = mock_dataset
     output_json = tmp_path / "manifest.json"
 
-    train_count, test_count = create_data_manifest(
+    train_count, test_count = create_data_splits(
         data_dir=data_dir,
         annotations_file=csv_path,
         output_file=output_json,
@@ -81,7 +81,7 @@ def test_create_data_manifest_subset_fraction(
     data_dir, csv_path = mock_dataset
     output_json = tmp_path / "manifest_subset.json"
 
-    train_count, test_count = create_data_manifest(
+    train_count, test_count = create_data_splits(
         data_dir=data_dir,
         annotations_file=csv_path,
         output_file=output_json,
@@ -102,7 +102,7 @@ def test_create_data_manifest_invalid_csv_path(tmp_path: Path):
     output_json = tmp_path / "out.json"
 
     with pytest.raises(RuntimeError, match="Failed to read CSV file"):
-        create_data_manifest(
+        create_data_splits(
             data_dir=data_dir,
             annotations_file=bad_csv_path,
             output_file=output_json,
@@ -122,7 +122,7 @@ def test_create_data_manifest_invalid_filename_format(tmp_path: Path):
     output_json = tmp_path / "out.json"
 
     with pytest.raises(RuntimeError, match="does not match the expected format"):
-        create_data_manifest(
+        create_data_splits(
             data_dir=data_dir,
             annotations_file=csv_path,
             output_file=output_json,
@@ -184,7 +184,7 @@ def test_create_data_manifest_stratification_proportions(tmp_path: Path):
     # Execute the split
     # With 40 files and test_size=0.2 (20%), the test set should get exactly 8 files.
     # Because of stratification, it MUST be exactly 2 files from each of the 4 classes.
-    train_count, test_count = create_data_manifest(
+    train_count, test_count = create_data_splits(
         data_dir=data_dir,
         annotations_file=csv_path,
         output_file=output_json,
