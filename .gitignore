@@ -214,3 +214,6 @@ __marimo__/
 
 # VSCode settings
 .vscode/
+
+# Data splits
+data_split*.json
