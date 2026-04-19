@@ -10,13 +10,29 @@ dependencies = [
     "matplotlib>=3.10.8",
     "polars>=1.39.3",
     "pyarrow>=23.0.1",
+    "pytest>=9.0.3",
     "ruff>=0.15.10",
+    "torch>=2.6.0",
     "typer>=0.24.1",
 ]
 
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
+
+[[tool.uv.index]]
+name = "pytorch-cu124"
+url = "https://download.pytorch.org/whl/cu124"
+explicit = true
+
+[tool.uv.sources]
+torch = [
+  { index = "pytorch-cu124" },
+]
+
+[project.scripts]
+# CLI
+cli = "mri_reconstruction_analysis.cli:app"
 
 [tool.ruff]
 include = ["pyproject.toml", "src/**/*.py", "scripts/**/*.py"]
@@ -66,7 +82,7 @@ target-version = "py313"
 # Unlike Flake8, Ruff doesn't enable pycodestyle warnings (`W`) or
 # McCabe complexity (`C901`) by default.
 select = ["A", "B", "D", "E", "F", "G", "N", "Q", "S", "W", "FBT001", "DTZ"]
-ignore = ["B008"]
+ignore = ["B008", "D105", "D107", "D413"]
 exclude = ["*.ipynb", "src/mri_reconstruction/models/unet.py", "src/mri_reconstruction/models/varnet.py"]
 
 # Allow fix for all enabled rules (when `--fix`) is provided.
@@ -75,6 +91,9 @@ unfixable = []
 
 # Allow unused variables when underscore-prefixed.
 dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["D100", "S101"]
 
 [tool.ruff.format]
 exclude = ["*.ipynb"]
