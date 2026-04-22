@@ -242,7 +242,17 @@ def tune(
 
         if model.value == "varnet":
             cascades = trial.suggest_int("num_cascades", 4, 12, step=2)
+            chans = trial.suggest_categorical("chans", [14, 18, 24])
+            pools = trial.suggest_int("pools", 3, 4)
             trial_config["models"][model.value]["num_cascades"] = cascades
+            trial_config["models"]["varnet"]["model_specific"]["chans"] = chans
+            trial_config["models"]["varnet"]["model_specific"]["pools"] = pools
+        elif model.value == "unet":
+            chans = trial.suggest_categorical("chans", [16, 32, 64])
+            pools = trial.suggest_int("num_pool_layers", 3, 5)
+
+            trial_config["models"]["unet"]["model_specific"]["chans"] = chans
+            trial_config["models"]["unet"]["model_specific"]["num_pool_layers"] = pools
 
         typer.secho(f"\n--- Starting Trial {trial.number} ---", fg=typer.colors.YELLOW)
 
