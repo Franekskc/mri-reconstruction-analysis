@@ -1,6 +1,5 @@
 """Early stopping mechanism to halt training when validation loss stops improving."""
 
-from datetime import UTC, datetime
 from pathlib import Path
 
 import torch
@@ -34,14 +33,10 @@ class EarlyStopping:
         self.model_name: str = model_name
         """Name of the model used for the checkpoint filename."""
 
-        # Create a directory for checkpoints if it doesn't exist
         self.save_dir: Path = Path(save_dir)
         """Directory where model checkpoints are saved."""
+        # Create a directory for checkpoints if it doesn't exist
         self.save_dir.mkdir(parents=True, exist_ok=True)
-
-        # Unique timestamp
-        self.timestamp: str = datetime.now(tz=UTC).strftime("%Y%m%d_%H%M%S")
-        """Unique timestamp for the training run."""
 
         self.current_model_path: Path | None = None
         """Path to the currently saved best model."""
@@ -64,9 +59,7 @@ class EarlyStopping:
         elif val_loss > self.best_loss - self.min_delta:
             self.counter += 1
             counter_text = f"{self.counter}/{self.patience}"
-            print(
-                f"No improvement. Early stopping counter: {counter_text}"
-            )
+            print(f"\nNo improvement. Early stopping counter: {counter_text}")
             if self.counter >= self.patience:
                 self.early_stop = True
 
@@ -89,16 +82,16 @@ class EarlyStopping:
         # === Remove the old model if it exists ===
         if self.current_model_path is not None and self.current_model_path.exists():
             self.current_model_path.unlink()
-            print(f"Removed old checkpoint: {self.current_model_path.name}")
+            print(f"\nRemoved old checkpoint: {self.current_model_path.name}")
 
-        # === Generate a new dynamic filename with timestamp and model name ===
+        # === Generate a new dynamic filename ===
         new_filename = (
-            f"{self.model_name}_fold{self.fold_idx}_{self.timestamp}"
+            f"{self.model_name}_fold{self.fold_idx}"
             f"_ep{epoch}_step{step}_loss{val_loss:.4f}.pth"
         )
         new_path = self.save_dir / new_filename
 
         # === Save the new model and update the path ===
-        print(f"Saving new best model: {new_filename}")
+        print(f"\nSaving new best model: {new_filename}")
         torch.save(model.state_dict(), new_path)
         self.current_model_path = new_path

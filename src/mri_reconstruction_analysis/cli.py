@@ -4,8 +4,15 @@ from enum import Enum
 from pathlib import Path
 
 import typer
+import yaml
 
-from mri_reconstruction_analysis.const import ANNOTATIONS_FILE, DATA_DIR, MRI_FILES_DIR
+from mri_reconstruction_analysis.const import (
+    ANNOTATIONS_FILE,
+    DATA_DIR,
+    MRI_FILES_DIR,
+    TIMESTAMP,
+    TRAIN_CONFIG_FILE,
+)
 from mri_reconstruction_analysis.data.data_splitter import create_data_splits
 from mri_reconstruction_analysis.train.trainer import MRITrainer
 
@@ -29,6 +36,13 @@ class AllowedFraction(float, Enum):
     p25 = 0.25
     p50 = 0.5
     full = 1.0
+
+
+class LossType(str, Enum):
+    """Enumeration for supported loss functions."""
+
+    l1 = "l1"
+    mse = "mse"
 
 
 @app.command()
@@ -83,35 +97,40 @@ def generate_split(
 @app.command()
 def train(
     model: ModelType = typer.Option(..., help="Type of model to train."),
+    loss_type: LossType = typer.Option(
+        ..., help="Loss function used in the model training."
+    ),
+    config_file: Path = typer.Option(
+        TRAIN_CONFIG_FILE, help="Path to the main configuration YAML file."
+    ),
     split_file: str = typer.Option(
         "data_split_full.json", help="Name of the JSON data splits file."
     ),
     data_dir: Path = typer.Option(
         MRI_FILES_DIR, help="Path to the directory with MRI files."
     ),
-    epochs: int = typer.Option(10, help="Number of training epochs."),
-    batch_size: int = typer.Option(1, help="Batch size per training step."),
-    acceleration: int = typer.Option(4, help="Acceleration factor for undersampling."),
 ):
     """Start the training process for the selected model on MRI data."""
-    typer.secho(
-        f"Starting training for model: {model.value.upper()}", fg=typer.colors.GREEN
-    )
     split_file = DATA_DIR / split_file
+
     typer.secho(
-        f"Data: {data_dir} | Epochs: {epochs} | Batch: {batch_size}",
-        fg=typer.colors.GREEN,
+        f"Starting training for model: {model.value.upper()}", fg=typer.colors.CYAN
     )
-    config = {
-        "model_type": model.value,
-        "data_dir": data_dir,
-        "split_file": split_file,
-        "epochs": epochs,
-        "batch_size": batch_size,
-        "acceleration": acceleration,
-        "k_folds": 5,
-        "validation_interval": 200,
-    }
+    try:
+        with open(config_file, "r") as f:
+            config = yaml.safe_load(f)
+    except Exception as e:
+        typer.secho("Failed to load config file", fg=typer.colors.RED)
+        raise typer.Exit(code=1) from e
+
+    experiment_name = f"{model.value}_{TIMESTAMP}"
+    typer.secho(f"Experiment ID: {experiment_name}", fg=typer.colors.CYAN)
+
+    config["active_model"] = model.value
+    config["experiment_name"] = experiment_name
+    config["data_dir"] = str(data_dir)
+    config["split_file"] = str(split_file)
+    config["loss_type"] = loss_type.value
 
     trainer = MRITrainer(config)
     trainer.train_kfold()
