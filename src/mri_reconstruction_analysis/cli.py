@@ -7,6 +7,7 @@ import typer
 
 from mri_reconstruction_analysis.const import ANNOTATIONS_FILE, DATA_DIR, MRI_FILES_DIR
 from mri_reconstruction_analysis.data.data_splitter import create_data_splits
+from mri_reconstruction_analysis.train.trainer import MRITrainer
 
 app = typer.Typer(
     help="Main command-line tool for MRI image analysis and reconstruction."
@@ -82,10 +83,13 @@ def generate_split(
 @app.command()
 def train(
     model: ModelType = typer.Option(..., help="Type of model to train."),
-    data_dir: Path = typer.Option(
-        MRI_FILES_DIR, help="Path to the training data directory."
+    split_file: str = typer.Option(
+        "data_split_full.json", help="Name of the JSON data splits file."
     ),
-    epochs: int = typer.Option(5, help="Number of training epochs."),
+    data_dir: Path = typer.Option(
+        MRI_FILES_DIR, help="Path to the directory with MRI files."
+    ),
+    epochs: int = typer.Option(10, help="Number of training epochs."),
     batch_size: int = typer.Option(1, help="Batch size per training step."),
     acceleration: int = typer.Option(4, help="Acceleration factor for undersampling."),
 ):
@@ -93,15 +97,24 @@ def train(
     typer.secho(
         f"Starting training for model: {model.value.upper()}", fg=typer.colors.GREEN
     )
+    split_file = DATA_DIR / split_file
     typer.secho(
         f"Data: {data_dir} | Epochs: {epochs} | Batch: {batch_size}",
         fg=typer.colors.GREEN,
     )
+    config = {
+        "model_type": model.value,
+        "data_dir": data_dir,
+        "split_file": split_file,
+        "epochs": epochs,
+        "batch_size": batch_size,
+        "acceleration": acceleration,
+        "k_folds": 5,
+        "validation_interval": 200,
+    }
 
-    if model == ModelType.varnet:
-        typer.secho("Executing VarNet training logic...", fg=typer.colors.GREEN)
-    elif model == ModelType.unet:
-        typer.secho("Executing U-Net training logic...", fg=typer.colors.GREEN)
+    trainer = MRITrainer(config)
+    trainer.train_kfold()
 
 
 @app.command()
