@@ -25,11 +25,24 @@ class MRITrainer:
     loss_fn: nn.Module
     """Type of loss function used for training."""
 
-    def __init__(self, config: dict[str, Any]) -> None:
+    def __init__(self, config: dict[str, dict[str, Any]]) -> None:
         self.config = config
         """Configuration dictionary containing experiment settings."""
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         """The device (CPU or CUDA) used for computation."""
+        self.active_model: str = self.config["active_model"]
+        """The model architecture to train."""
+
+        self.train_cfg = self.config["training"]
+        """Training-related configuration parameters."""
+        self.mri_cfg = self.config["mri_params"]
+        """MRI-data-related configuration parameters."""
+
+        msg = f"Model '{self.active_model}' not found in config under 'models' section."
+        if self.active_model not in self.config["models"]:
+            raise ValueError(msg)
+        self.model_cfg: dict[str, Any] = self.config["models"][self.active_model]
+        """Model-specific configuration parameters."""
 
         # === Loss function selection ===
         criterion = self.config["loss_type"]
@@ -63,20 +76,14 @@ class MRITrainer:
         Raises:
             ValueError: If the active model is missing in the config or is unsupported.
         """
-        active_model = self.config["active_model"]
-        if active_model not in self.config["models"]:
-            raise ValueError(
-                f"Model '{active_model}' not found in config under 'models' section."
-            )
+        model_params: dict[str, Any] = self.model_cfg.get("model_specific", {}).copy()
 
-        model_params = self.config["models"][active_model].copy()
-
-        if active_model == "varnet":
+        if self.active_model == "varnet":
             model = VarNet(**model_params)
-        elif active_model == "unet":
+        elif self.active_model == "unet":
             model = Unet(**model_params)
         else:
-            raise ValueError(f"Unsupported model: {active_model}")
+            raise ValueError(f"Unsupported model: {self.active_model}")
 
         return model.to(self.device)
 
@@ -86,24 +93,23 @@ class MRITrainer:
         """Handle differences in model inputs dynamically.
 
         Args:
-            model (nn.Module): The PyTorch model to evaluate.
-            batch (dict[str, torch.Tensor]): A dictionary containing the batch data
+            model: The PyTorch model to evaluate.
+            batch: A dictionary containing the batch data
                 tensors (e.g., 'masked_kspace', 'mask', 'target' or 'input_image').
 
         Returns:
             tuple[torch.Tensor, torch.Tensor]: A tuple containing the model's output
                 predictions and the spatially aligned ground truth targets.
         """
-        model_type = self.config["active_model"]
         targets = batch["target"].to(self.device)
 
-        if model_type == "varnet":
+        if self.active_model == "varnet":
             masked_kspace = batch["masked_kspace"].to(self.device)
             mask = batch["mask"].to(self.device)
             num_low_freq = batch["num_low_frequencies"].to(self.device)
             outputs = model(masked_kspace, mask, num_low_freq)
 
-        elif model_type == "unet":
+        elif self.active_model == "unet":
             inputs = batch["input_image"].to(self.device)
             outputs = model(inputs)
 
@@ -122,20 +128,17 @@ class MRITrainer:
         Returns:
             float: The average validation loss across all folds.
         """
-        train_cfg: dict[str, Any] = self.config["training"]
-        mri_cfg: dict[str, Any] = self.config["mri_params"]
-
         # === Load dataset via split file ===
         dataset = MRIDataset(
             data_dir=Path(self.config["data_dir"]),
             model_type=self.config["active_model"],
             split_file=Path(self.config["split_file"]),
             split_key="train_val",
-            acceleration=mri_cfg["acceleration"],
-            center_fraction=mri_cfg["center_fraction"],
+            acceleration=self.mri_cfg["acceleration"],
+            center_fraction=self.mri_cfg["center_fraction"],
         )
 
-        k_folds: int = train_cfg["k_folds"]
+        k_folds: int = self.train_cfg["k_folds"]
         gkf = GroupKFold(n_splits=k_folds)
         fold_results = {}
         dummy_X = np.zeros(len(dataset))  # noqa: N806
@@ -147,25 +150,25 @@ class MRITrainer:
 
             train_loader = DataLoader(
                 dataset,
-                batch_size=train_cfg["batch_size"],
+                batch_size=self.model_cfg["batch_size"],
                 sampler=SubsetRandomSampler(train_ids),
             )
             val_loader = DataLoader(
                 dataset,
-                batch_size=train_cfg["batch_size"],
+                batch_size=self.model_cfg["batch_size"],
                 sampler=SubsetRandomSampler(val_ids),
             )
 
             model = self._initialize_model()
             optimizer = optim.AdamW(
                 model.parameters(),
-                lr=train_cfg["learning_rate"],
-                weight_decay=train_cfg["weight_decay"],
+                lr=self.model_cfg["learning_rate"],
+                weight_decay=self.model_cfg["weight_decay"],
             )
 
             early_stopper = EarlyStopping(
-                patience=train_cfg["early_stopping"]["patience"],
-                min_delta=train_cfg["early_stopping"]["min_delta"],
+                patience=self.train_cfg["early_stopping"]["patience"],
+                min_delta=self.train_cfg["early_stopping"]["min_delta"],
                 fold_idx=fold + 1,
                 model_name=self.config["active_model"],
                 save_dir=self.experiment_dir,
@@ -173,7 +176,7 @@ class MRITrainer:
 
             global_step = 0
 
-            for epoch in range(train_cfg["epochs"]):
+            for epoch in range(self.train_cfg["epochs"]):
                 model.train()
                 train_loss = 0.0
 
@@ -197,7 +200,7 @@ class MRITrainer:
                     )
 
                     # Inline Validation Logic
-                    if global_step % train_cfg["validation_interval"] == 0:
+                    if global_step % self.model_cfg["validation_interval"] == 0:
                         val_loss = self._validate(model, val_loader)
                         early_stopper(val_loss, model, epoch + 1, global_step)
                         if early_stopper.early_stop:
@@ -210,7 +213,7 @@ class MRITrainer:
             fold_results[fold] = early_stopper.best_loss
 
             # === HYPERPARAMETER TUNING MODE (Stop after first fold) ===
-            if train_cfg.get("tune_mode", False):
+            if self.train_cfg.get("tune_mode", False):
                 print("\n[Tune Mode] Stopping after Fold 1 to save time.")
                 break
 
