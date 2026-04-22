@@ -1,6 +1,6 @@
 [project]
 name = "mri-reconstruction-analysis"
-version = "0.2.0"
+version = "0.3.0"
 description = "MRI reconstruction from undersampled k-space and its impact on image classification performance using deep learning"
 readme = "README.md"
 requires-python = ">=3.13"
@@ -11,8 +11,12 @@ dependencies = [
     "polars>=1.39.3",
     "pyarrow>=23.0.1",
     "pytest>=9.0.3",
+    "pyyaml>=6.0.3",
+    "requests>=2.33.1",
     "ruff>=0.15.10",
+    "scikit-learn>=1.8.0",
     "torch>=2.6.0",
+    "tqdm>=4.67.3",
     "typer>=0.24.1",
 ]
 
@@ -83,7 +87,7 @@ target-version = "py313"
 # McCabe complexity (`C901`) by default.
 select = ["A", "B", "D", "E", "F", "G", "N", "Q", "S", "W", "FBT001", "DTZ"]
 ignore = ["B008", "D105", "D107", "D413"]
-exclude = ["*.ipynb", "src/mri_reconstruction/models/unet.py", "src/mri_reconstruction/models/varnet.py"]
+exclude = ["*.ipynb"]
 
 # Allow fix for all enabled rules (when `--fix`) is provided.
 fixable = ["ALL"]
@@ -94,6 +98,7 @@ dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = ["D100", "S101"]
+"__init__.py" = ["D104"]
 
 [tool.ruff.format]
 exclude = ["*.ipynb"]
