@@ -7,6 +7,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 import torch.optim as optim
+import wandb
 import yaml
 from fastmri.data.transforms import center_crop
 from fastmri.models import Unet, VarNet
@@ -128,6 +129,14 @@ class MRITrainer:
         """
         use_cv = self.train_cfg["use_cross_validation"]
 
+        # Initialize Weights & Biases run
+        wandb.init(
+            project="mri-reconstruction",
+            name=self.config["experiment_name"],
+            config=self.config,
+            reinit="finish_previous",  # for Optuna
+        )
+
         if not use_cv:
             print(f"\n{'=' * 20} STANDARD TRAINING (HOLD-OUT) {'=' * 20}")
 
@@ -160,6 +169,7 @@ class MRITrainer:
                 fold=1, train_loader=train_loader, val_loader=val_loader
             )
             print(f"\nFinal Validation Loss: {best_loss:.4f}")
+            wandb.finish()
             return best_loss
 
         else:
@@ -202,6 +212,8 @@ class MRITrainer:
 
             avg_loss = float(np.mean(list(fold_results.values())))
             print(f"\nAverage Validation Loss: {avg_loss:.4f}")
+            wandb.log({"final_avg_val_loss": avg_loss})
+            wandb.finish()
             return avg_loss
 
     def _run_single_fold(
@@ -236,7 +248,7 @@ class MRITrainer:
 
         for epoch in range(self.train_cfg["epochs"]):
             model.train()
-            train_loss = 0.0
+            train_loss_sum = 0.0
 
             progress_bar = tqdm(train_loader, desc=f"Fold {fold} | Epoch {epoch + 1}")
             for batch in progress_bar:
@@ -249,14 +261,28 @@ class MRITrainer:
                 loss.backward()
                 optimizer.step()
 
-                train_loss += loss.item()
+                train_loss_sum += loss.item()
                 progress_bar.set_postfix(
-                    {"loss": f"{train_loss / (progress_bar.n + 1):.4f}"}
+                    {"loss": f"{train_loss_sum / (progress_bar.n + 1):.4f}"}
                 )
 
                 # Inline Validation Logic
                 if global_step % self.model_cfg["validation_interval"] == 0:
                     val_loss = self._validate(model, val_loader)
+
+                    # Calculate average train loss up to this point in the epoch
+                    current_train_loss = train_loss_sum / (progress_bar.n + 1)
+
+                    # Send metrics to W&B Cloud
+                    wandb.log(
+                        {
+                            f"val_loss_fold_{fold}": val_loss,
+                            f"train_loss_fold_{fold}": current_train_loss,
+                            "epoch": epoch + 1,
+                            "global_step": global_step,
+                        }
+                    )
+
                     early_stopper(val_loss, model, epoch + 1, global_step)
                     if early_stopper.early_stop:
                         break

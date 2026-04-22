@@ -221,3 +221,6 @@ data_split*.json
 
 # Local history extension for VSCode (https://marketplace.visualstudio.com/items?itemName=ctf0.local-history-new)
 .history/
+
+# Weights & Biases
+wandb/
