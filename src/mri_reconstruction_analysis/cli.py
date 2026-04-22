@@ -59,6 +59,9 @@ def generate_split(
     test_size: float = typer.Option(
         0.2, help="Fraction of data for the final test vault."
     ),
+    val_size: float = typer.Option(
+        0.2, help="Fraction of data for the validation set."
+    ),
     subset_fraction: AllowedFraction = typer.Option(
         AllowedFraction.full,
         help="Fraction of TOTAL data to use for tuning/development.",
@@ -75,11 +78,12 @@ def generate_split(
         output_file = DATA_DIR / f"data_split_{subset_fraction.name}.json"
 
     try:
-        train_count, test_count = create_data_splits(
+        train_count, val_count, test_count = create_data_splits(
             data_dir=data_dir,
             annotations_file=annotation_file,
             output_file=output_file,
             test_size=test_size,
+            val_size=val_size,
             subset_fraction=fraction_value,
         )
 
@@ -88,8 +92,9 @@ def generate_split(
             fg=typer.colors.GREEN,
             bold=True,
         )
-        typer.secho(f" -> Train/Val samples: {train_count}", fg=typer.colors.GREEN)
-        typer.secho(f" -> Hold-out Test samples: {test_count}", fg=typer.colors.GREEN)
+        typer.secho(f" -> Train samples: {train_count}", fg=typer.colors.GREEN)
+        typer.secho(f" -> Validation samples: {val_count}", fg=typer.colors.GREEN)
+        typer.secho(f" -> Test samples: {test_count}", fg=typer.colors.GREEN)
 
     except Exception as e:
         typer.secho(f"Error generating split: {str(e)}", fg=typer.colors.RED, bold=True)
@@ -135,7 +140,7 @@ def train(
     config["loss_type"] = loss_type.value
 
     trainer = MRITrainer(config)
-    trainer.train_kfold()
+    trainer.train()
 
 
 @app.command()
@@ -217,8 +222,8 @@ def tune(
         trial_config["data_dir"] = str(data_dir)
         trial_config["split_file"] = str(split_path)
 
-        # Force tuning mode (stops after 1 fold)
-        trial_config["training"]["tune_mode"] = True
+        # Disable cross validation
+        trial_config["training"]["use_cross_validation"] = False
 
         # Generate a unique experiment name for this specific trial
         trial_config["experiment_name"] = f"tune_{model.value}_trial_{trial.number}"
@@ -240,9 +245,7 @@ def tune(
         typer.secho(f"\n--- Starting Trial {trial.number} ---", fg=typer.colors.YELLOW)
 
         trainer = MRITrainer(trial_config)
-        val_loss = trainer.train_kfold()
-
-        return val_loss
+            val_loss = trainer.train()
 
     # === Create the study and run optimization ===
     study = optuna.create_study(direction="minimize")

@@ -28,7 +28,7 @@ class MRIDataset(Dataset):
         data_dir: Path,
         model_type: str,
         split_file: Path,
-        split_key: Literal["train_val", "test"],
+        split_key: Literal["train", "val", "test", "train_val"],
         acceleration: int = 4,
         center_fraction: float = 0.08,
     ):
@@ -52,30 +52,44 @@ class MRIDataset(Dataset):
         """The proportion of low-frequency lines kept in the center."""
         self.examples: list[tuple[Path, int]] = []
         """List mapping a global index to a specific file path and slice index within
-        that file.
-        """
+        that file."""
         self.groups: list[int] = []
         """List of file indices corresponding to each slice, used to ensure slices
-        from the same patient stay in the same fold.
-        """
+        from the same patient stay in the same fold."""
+        self.labels: list[str] = []
+        """List of super-classes corresponding to each slice for stratified
+        splitting."""
 
         #  === Load set of files from JSON splits file===
-        file_set = None
         with open(split_file, "r") as f:
             split_dict = json.load(f)
-            file_set = set(split_dict[split_key])
+
+        # Merge train and val if cross-validation enabled
+        if split_key == "train_val":
+            records = split_dict.get("train", []) + split_dict.get("val", [])
+        else:
+            records = split_dict.get(split_key, [])
+
+        # Create a lookup dictionary for fast metadata retrieval
+        file_metadata = {r["file"]: r for r in records}
+        file_set = set(file_metadata.keys())
 
         #  === Collect files ===
-        for file_idx, file_path in enumerate(self.data_dir.glob("*.h5")):
+        for file_path in self.data_dir.glob("*.h5"):
             if file_path.name not in file_set:
                 continue
+
+            meta = file_metadata[file_path.name]
 
             with h5py.File(file_path, "r") as f:
                 if "kspace" in f and "reconstruction_rss" in f:
                     num_slices = f["kspace"].shape[0]
                     for slice_idx in range(num_slices):
                         self.examples.append((file_path, slice_idx))
-                        self.groups.append(file_idx)
+
+                        # Store grouping and stratification metadata directly from JSON
+                        self.groups.append(meta["patient_id"])
+                        self.labels.append(meta["super_class"])
 
     def __len__(self):
         return len(self.examples)

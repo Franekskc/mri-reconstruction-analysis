@@ -10,7 +10,7 @@ import torch.optim as optim
 import yaml
 from fastmri.data.transforms import center_crop
 from fastmri.models import Unet, VarNet
-from sklearn.model_selection import GroupKFold
+from sklearn.model_selection import StratifiedGroupKFold
 from torch.utils.data import DataLoader, SubsetRandomSampler
 from tqdm.auto import tqdm
 
@@ -117,107 +117,160 @@ class MRITrainer:
         outputs = center_crop(outputs, targets.shape[-2:])
         return outputs, targets
 
-    def train_kfold(self) -> float:
-        """Execute the Group K-Fold cross-validation training loop.
+    def train(self) -> float:
+        """Execute the training process.
 
-        This method loads the dataset using the specified JSON split file, creates data
-        loaders, initializes the model and optimizer, and runs the training loop with
-        early stopping. It also supports a hyperparameter tuning mode that stops after
-        the first fold.
+        Dynamically switches between Standard Hold-out (Train/Val) and Stratified Group
+        K-Fold Cross-Validation based on YAML configuration.
 
         Returns:
-            float: The average validation loss across all folds.
+            float: The validation loss (or average validation loss if CV is used).
         """
-        # === Load dataset via split file ===
-        dataset = MRIDataset(
-            data_dir=Path(self.config["data_dir"]),
-            model_type=self.config["active_model"],
-            split_file=Path(self.config["split_file"]),
-            split_key="train_val",
-            acceleration=self.mri_cfg["acceleration"],
-            center_fraction=self.mri_cfg["center_fraction"],
-        )
+        use_cv = self.train_cfg["use_cross_validation"]
 
-        k_folds: int = self.train_cfg["k_folds"]
-        gkf = GroupKFold(n_splits=k_folds)
-        fold_results = {}
-        dummy_X = np.zeros(len(dataset))  # noqa: N806
+        if not use_cv:
+            print(f"\n{'=' * 20} STANDARD TRAINING (HOLD-OUT) {'=' * 20}")
 
-        for fold, (train_ids, val_ids) in enumerate(
-            gkf.split(X=dummy_X, groups=dataset.groups)
-        ):
-            print(f"\n{'=' * 20} FOLD {fold + 1}/{k_folds} {'=' * 20}")
+            train_dataset = MRIDataset(
+                data_dir=Path(self.config["data_dir"]),
+                model_type=self.config["active_model"],
+                split_file=Path(self.config["split_file"]),
+                split_key="train",
+                acceleration=self.mri_cfg["acceleration"],
+                center_fraction=self.mri_cfg["center_fraction"],
+            )
+
+            val_dataset = MRIDataset(
+                data_dir=Path(self.config["data_dir"]),
+                model_type=self.config["active_model"],
+                split_file=Path(self.config["split_file"]),
+                split_key="val",
+                acceleration=self.mri_cfg["acceleration"],
+                center_fraction=self.mri_cfg["center_fraction"],
+            )
 
             train_loader = DataLoader(
-                dataset,
-                batch_size=self.model_cfg["batch_size"],
-                sampler=SubsetRandomSampler(train_ids),
+                train_dataset, batch_size=self.model_cfg["batch_size"], shuffle=True
             )
             val_loader = DataLoader(
-                dataset,
-                batch_size=self.model_cfg["batch_size"],
-                sampler=SubsetRandomSampler(val_ids),
+                val_dataset, batch_size=self.model_cfg["batch_size"], shuffle=False
             )
 
-            model = self._initialize_model()
-            optimizer = optim.AdamW(
-                model.parameters(),
-                lr=self.model_cfg["learning_rate"],
-                weight_decay=self.model_cfg["weight_decay"],
+            best_loss = self._run_single_fold(
+                fold=1, train_loader=train_loader, val_loader=val_loader
+            )
+            print(f"\nFinal Validation Loss: {best_loss:.4f}")
+            return best_loss
+
+        else:
+            print(f"\n{'=' * 20} STRATIFIED K-FOLD CROSS-VALIDATION {'=' * 20}")
+
+            dataset = MRIDataset(
+                data_dir=Path(self.config["data_dir"]),
+                model_type=self.config["active_model"],
+                split_file=Path(self.config["split_file"]),
+                split_key="train_val",
+                acceleration=self.mri_cfg["acceleration"],
+                center_fraction=self.mri_cfg["center_fraction"],
             )
 
-            early_stopper = EarlyStopping(
-                patience=self.train_cfg["early_stopping"]["patience"],
-                min_delta=self.train_cfg["early_stopping"]["min_delta"],
-                fold_idx=fold + 1,
-                model_name=self.config["active_model"],
-                save_dir=self.experiment_dir,
-            )
+            k_folds: int = self.train_cfg["k_folds"]
+            sgkf = StratifiedGroupKFold(n_splits=k_folds)
+            fold_results = {}
+            dummy_X = np.zeros(len(dataset))  # noqa: N806
 
-            global_step = 0
+            for fold, (train_ids, val_ids) in enumerate(
+                sgkf.split(X=dummy_X, y=dataset.labels, groups=dataset.groups)
+            ):
+                print(f"\n{'=' * 20} FOLD {fold + 1}/{k_folds} {'=' * 20}")
 
-            for epoch in range(self.train_cfg["epochs"]):
-                model.train()
-                train_loss = 0.0
-
-                # Training Loop
-                progress_bar = tqdm(
-                    train_loader, desc=f"Fold {fold + 1} | Epoch {epoch + 1}"
+                train_loader = DataLoader(
+                    dataset,
+                    batch_size=self.model_cfg["batch_size"],
+                    sampler=SubsetRandomSampler(train_ids),
                 )
-                for batch in progress_bar:
-                    global_step += 1
-                    optimizer.zero_grad()
+                val_loader = DataLoader(
+                    dataset,
+                    batch_size=self.model_cfg["batch_size"],
+                    sampler=SubsetRandomSampler(val_ids),
+                )
 
-                    outputs, targets = self._forward_pass(model, batch)
-                    loss = self.loss_type(outputs, targets)
+                best_loss = self._run_single_fold(
+                    fold=fold + 1, train_loader=train_loader, val_loader=val_loader
+                )
+                fold_results[fold] = best_loss
 
-                    loss.backward()
-                    optimizer.step()
+            avg_loss = float(np.mean(list(fold_results.values())))
+            print(f"\nAverage Validation Loss: {avg_loss:.4f}")
+            return avg_loss
 
-                    train_loss += loss.item()
-                    progress_bar.set_postfix(
-                        {"loss": f"{train_loss / (progress_bar.n + 1):.4f}"}
-                    )
+    def _run_single_fold(
+        self, fold: int, train_loader: DataLoader, val_loader: DataLoader
+    ) -> float:
+        """Execute the training and validation loop for a single fold/split.
 
-                    # Inline Validation Logic
-                    if global_step % self.model_cfg["validation_interval"] == 0:
-                        val_loss = self._validate(model, val_loader)
-                        early_stopper(val_loss, model, epoch + 1, global_step)
-                        if early_stopper.early_stop:
-                            break
+        Args:
+            fold: The current fold index (used for checkpoint naming).
+            train_loader: DataLoader for the training set.
+            val_loader: DataLoader for the validation set.
 
-                if early_stopper.early_stop:
-                    print("Early Stopping triggered!")
-                    break
+        Returns:
+            float: The best validation loss achieved during this run.
+        """
+        model = self._initialize_model()
+        optimizer = optim.AdamW(
+            model.parameters(),
+            lr=self.model_cfg["learning_rate"],
+            weight_decay=self.model_cfg["weight_decay"],
+        )
 
-            fold_results[fold] = early_stopper.best_loss
+        early_stopper = EarlyStopping(
+            patience=self.train_cfg["early_stopping"]["patience"],
+            min_delta=self.train_cfg["early_stopping"]["min_delta"],
+            fold_idx=fold,
+            model_name=self.config["active_model"],
+            save_dir=self.experiment_dir,
+        )
 
-            # === HYPERPARAMETER TUNING MODE (Stop after first fold) ===
-            if self.train_cfg.get("tune_mode", False):
-                print("\n[Tune Mode] Stopping after Fold 1 to save time.")
+        global_step = 0
+
+        for epoch in range(self.train_cfg["epochs"]):
+            model.train()
+            train_loss = 0.0
+
+            progress_bar = tqdm(train_loader, desc=f"Fold {fold} | Epoch {epoch + 1}")
+            for batch in progress_bar:
+                global_step += 1
+                optimizer.zero_grad()
+
+                outputs, targets = self._forward_pass(model, batch)
+                loss = self.loss_type(outputs, targets)
+
+                loss.backward()
+                optimizer.step()
+
+                train_loss += loss.item()
+                progress_bar.set_postfix(
+                    {"loss": f"{train_loss / (progress_bar.n + 1):.4f}"}
+                )
+
+                # Inline Validation Logic
+                if global_step % self.model_cfg["validation_interval"] == 0:
+                    val_loss = self._validate(model, val_loader)
+                    early_stopper(val_loss, model, epoch + 1, global_step)
+                    if early_stopper.early_stop:
+                        break
+
+            if early_stopper.early_stop:
+                print("Early Stopping triggered!")
                 break
 
-        print(f"\nAverage Validation Loss: {np.mean(list(fold_results.values())):.4f}")
+        # Safeguard to ensure a float is always returned
+        return (
+            float(early_stopper.best_loss)
+            if early_stopper.best_loss is not None
+            else float("inf")
+        )
 
     def _validate(self, model: nn.Module, val_loader: DataLoader) -> float:
         """Perform a validation pass over the validation dataset.

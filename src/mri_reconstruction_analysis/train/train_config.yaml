@@ -2,8 +2,8 @@
 training:
   loss_type: l1
   epochs: 10
+  use_cross_validation: false
   k_folds: 5
-  tune_mode: false
   early_stopping:
     patience: 10
     min_delta: 0.0
@@ -17,7 +17,7 @@ models:
   varnet:
     learning_rate: 0.0003
     weight_decay: 0.0001
-    batch_size: 4
+    batch_size: 2
     validation_interval: 50
     model_specific:
       num_cascades: 8
@@ -29,7 +29,7 @@ models:
   unet:
     learning_rate: 0.0001
     weight_decay: 0.0001
-    batch_size: 1
+    batch_size: 4
     validation_interval: 200
     model_specific:
       in_chans: 1
