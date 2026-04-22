@@ -87,7 +87,7 @@ target-version = "py313"
 # McCabe complexity (`C901`) by default.
 select = ["A", "B", "D", "E", "F", "G", "N", "Q", "S", "W", "FBT001", "DTZ"]
 ignore = ["B008", "D105", "D107", "D413"]
-exclude = ["*.ipynb", "src/mri_reconstruction/models/unet.py", "src/mri_reconstruction/models/varnet.py"]
+exclude = ["*.ipynb"]
 
 # Allow fix for all enabled rules (when `--fix`) is provided.
 fixable = ["ALL"]
@@ -98,6 +98,7 @@ dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = ["D100", "S101"]
+"__init__.py" = ["D104"]
 
 [tool.ruff.format]
 exclude = ["*.ipynb"]
