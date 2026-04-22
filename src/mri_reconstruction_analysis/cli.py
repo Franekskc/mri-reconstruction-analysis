@@ -226,7 +226,9 @@ def tune(
         trial_config["training"]["use_cross_validation"] = False
 
         # Generate a unique experiment name for this specific trial
-        trial_config["experiment_name"] = f"tune_{model.value}_trial_{trial.number}"
+        trial_config["experiment_name"] = (
+            f"tune_{model.value}_trial_{trial.number}_{TIMESTAMP}"
+        )
 
         # === HYPERPARAMETER SEARCH SPACE ===
         lr = trial.suggest_float("learning_rate", 1e-5, 1e-2, log=True)
