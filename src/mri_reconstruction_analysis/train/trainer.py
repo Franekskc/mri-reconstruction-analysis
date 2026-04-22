@@ -12,7 +12,7 @@ from fastmri.data.transforms import center_crop
 from fastmri.models import Unet, VarNet
 from sklearn.model_selection import GroupKFold
 from torch.utils.data import DataLoader, SubsetRandomSampler
-from tqdm import tqdm
+from tqdm.auto import tqdm
 
 from mri_reconstruction_analysis.const import BASE_SAVE_DIR
 from mri_reconstruction_analysis.data.dataset import MRIDataset
@@ -222,8 +222,15 @@ class MRITrainer:
         model.eval()
         val_loss = 0.0
         with torch.no_grad():
-            for batch in val_loader:
+            val_progress = tqdm(val_loader, desc="Validation", leave=False)
+            for batch in val_progress:
                 outputs, targets = self._forward_pass(model, batch)
-                val_loss += self.loss_type(outputs, targets).item()
+                loss = self.loss_type(outputs, targets).item()
+                val_loss += loss
+
+                # Update the progress bar with the running average validation loss
+                val_progress.set_postfix(
+                    {"val_loss": f"{val_loss / (val_progress.n + 1):.4f}"}
+                )
         model.train()
         return val_loss / len(val_loader)
