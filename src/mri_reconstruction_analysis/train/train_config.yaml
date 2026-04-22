@@ -2,6 +2,7 @@
 training:
   loss_type: l1
   learning_rate: 0.0003
+  weight_decay: 0.0001
   epochs: 10
   batch_size: 1
   k_folds: 5

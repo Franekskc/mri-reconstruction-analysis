@@ -111,13 +111,16 @@ class MRITrainer:
         outputs = center_crop(outputs, targets.shape[-2:])
         return outputs, targets
 
-    def train_kfold(self):
+    def train_kfold(self) -> float:
         """Execute the Group K-Fold cross-validation training loop.
 
         This method loads the dataset using the specified JSON split file, creates data
         loaders, initializes the model and optimizer, and runs the training loop with
         early stopping. It also supports a hyperparameter tuning mode that stops after
         the first fold.
+
+        Returns:
+            float: The average validation loss across all folds.
         """
         train_cfg: dict[str, Any] = self.config["training"]
         mri_cfg: dict[str, Any] = self.config["mri_params"]
@@ -154,7 +157,11 @@ class MRITrainer:
             )
 
             model = self._initialize_model()
-            optimizer = optim.Adam(model.parameters(), lr=train_cfg["learning_rate"])
+            optimizer = optim.AdamW(
+                model.parameters(),
+                lr=train_cfg["learning_rate"],
+                weight_decay=train_cfg["weight_decay"],
+            )
 
             early_stopper = EarlyStopping(
                 patience=train_cfg["early_stopping"]["patience"],
