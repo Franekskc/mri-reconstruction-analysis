@@ -257,7 +257,20 @@ def tune(
         typer.secho(f"\n--- Starting Trial {trial.number} ---", fg=typer.colors.YELLOW)
 
         trainer = MRITrainer(trial_config)
+        try:
             val_loss = trainer.train()
+            return val_loss
+        except RuntimeError as e:
+            if "out of memory" in str(e).lower():
+                typer.secho(
+                    f"CUDA Out of Memory in Trial {trial.number}. Skipping parameters.",
+                    fg=typer.colors.RED
+                )
+                import torch
+                torch.cuda.empty_cache()
+                raise optuna.TrialPruned() from e
+            else:
+                raise e
 
     # === Create the study and run optimization ===
     study = optuna.create_study(direction="minimize")
