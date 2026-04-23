@@ -238,18 +238,20 @@ def tune(
         # Override the values in the config
         trial_config["models"][model.value]["learning_rate"] = lr
         trial_config["models"][model.value]["weight_decay"] = weight_decay
-        trial_config["training"]["batch_size"] = batch_size
 
         if model.value == "varnet":
             cascades = trial.suggest_int("num_cascades", 4, 12, step=2)
             chans = trial.suggest_categorical("chans", [14, 18, 24])
             pools = trial.suggest_int("pools", 3, 4)
-            trial_config["models"][model.value]["num_cascades"] = cascades
+            batch_size = trial.suggest_categorical("batch_size", [1, 2])
+            trial_config["models"]["varnet"]["num_cascades"] = cascades
             trial_config["models"]["varnet"]["model_specific"]["chans"] = chans
             trial_config["models"]["varnet"]["model_specific"]["pools"] = pools
+            trial_config["models"]["varnet"]["batch_size"] = batch_size
         elif model.value == "unet":
             chans = trial.suggest_categorical("chans", [16, 32, 64])
             pools = trial.suggest_int("num_pool_layers", 3, 5)
+            batch_size = trial.suggest_categorical("batch_size", [2, 4])
 
             trial_config["models"]["unet"]["model_specific"]["chans"] = chans
             trial_config["models"]["unet"]["model_specific"]["num_pool_layers"] = pools
