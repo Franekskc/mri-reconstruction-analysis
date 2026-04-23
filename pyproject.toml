@@ -88,7 +88,7 @@ target-version = "py313"
 # Unlike Flake8, Ruff doesn't enable pycodestyle warnings (`W`) or
 # McCabe complexity (`C901`) by default.
 select = ["A", "B", "D", "E", "F", "G", "N", "Q", "S", "W", "FBT001", "DTZ"]
-ignore = ["B008", "D105", "D107", "D413"]
+ignore = ["B008", "D105", "D107", "D413", "FBT001", "FBT002"]
 exclude = ["*.ipynb"]
 
 # Allow fix for all enabled rules (when `--fix`) is provided.
