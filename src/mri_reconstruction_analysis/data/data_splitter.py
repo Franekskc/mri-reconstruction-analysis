@@ -13,13 +13,14 @@ import numpy as np
 import polars as pl
 from sklearn.model_selection import StratifiedGroupKFold
 
-from mri_reconstruction_analysis.const import SEED
+from mri_reconstruction_analysis.const import SEED, AllowedContrast
 
 
 def create_data_splits(
     data_dir: Path,
     annotations_file: Path,
     output_file: Path,
+    target_contrast: AllowedContrast | None,
     test_size: float = 0.2,
     val_size: float = 0.2,
     subset_fraction: float = 1.0,
@@ -34,6 +35,8 @@ def create_data_splits(
         data_dir: Directory containing .h5 MRI data files.
         annotations_file: Path to CSV file with disease/lesion labels.
         output_file: Path where the JSON file will be saved.
+        target_contrast: Specific contrast to filter by (e.g., 'AXFLAIR').
+            If None, uses all.
         test_size: Fraction of data to use for test split.
         val_size: Fraction of data to use for the validation split.
         subset_fraction: Fraction of dataset to use for experimentation.
@@ -60,8 +63,6 @@ def create_data_splits(
     for file_path in data_dir.glob("*.h5"):
         file_name = file_path.stem  # Filename without extension
 
-        files.append(file_path.name)
-
         # Extract contrast and patient ID from the filename structure
         parts = file_name.split("_")
         try:
@@ -72,6 +73,11 @@ def create_data_splits(
                 f"Warning: File {file_name} does not match the expected format."
             ) from e
 
+        # Skip files that do not match the requested contrast (if specified)
+        if target_contrast and contrast_type != target_contrast:
+            continue
+
+        files.append(file_path.name)
         patient_ids.append(patient_id)
 
         health_status = "Abnormal" if file_name in abnormal_files else "Normal"
@@ -79,6 +85,12 @@ def create_data_splits(
         # Create the Super-Class for stratification
         super_class = f"{contrast_type}_{health_status}"
         stratification_classes.append(super_class)
+
+    # Check if we have any files after filtering
+    if not files:
+        raise ValueError(
+            f"No files found for the specified contrast ({target_contrast})."
+        )
 
     files = np.array(files)
     patient_ids = np.array(patient_ids)

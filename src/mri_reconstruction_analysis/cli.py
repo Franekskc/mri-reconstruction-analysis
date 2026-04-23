@@ -14,6 +14,7 @@ from mri_reconstruction_analysis.const import (
     MRI_FILES_DIR,
     TIMESTAMP,
     TRAIN_CONFIG_FILE,
+    AllowedContrast,
 )
 from mri_reconstruction_analysis.data.data_splitter import create_data_splits
 from mri_reconstruction_analysis.train.trainer import MRITrainer
@@ -66,8 +67,19 @@ def generate_split(
         AllowedFraction.full,
         help="Fraction of TOTAL data to use for tuning/development.",
     ),
+    contrast: AllowedContrast | None = typer.Option(
+        ...,
+        "--contrast",
+        "-c",
+        help="Filter dataset by a specific contrast type. If None, uses all.",
+    ),
 ):
     """Generate a reproducible, stratified train/test split (JSON)."""
+    # Normalize contrast to uppercase to avoid case-sensitivity issues from CLI
+    if contrast:
+        contrast = contrast.upper()
+        typer.secho(f"Target contrast selected: {contrast}", fg=typer.colors.CYAN)
+
     typer.secho(f"Analyzing dataset in: {data_dir}", fg=typer.colors.CYAN)
 
     # Extract the raw float value from the Enum
@@ -82,6 +94,7 @@ def generate_split(
             data_dir=data_dir,
             annotations_file=annotation_file,
             output_file=output_file,
+            target_contrast=contrast,
             test_size=test_size,
             val_size=val_size,
             subset_fraction=fraction_value,
@@ -266,9 +279,10 @@ def tune(
             if "out of memory" in str(e).lower():
                 typer.secho(
                     f"CUDA Out of Memory in Trial {trial.number}. Skipping parameters.",
-                    fg=typer.colors.RED
+                    fg=typer.colors.RED,
                 )
                 import torch
+
                 torch.cuda.empty_cache()
                 raise optuna.TrialPruned() from e
             else:
