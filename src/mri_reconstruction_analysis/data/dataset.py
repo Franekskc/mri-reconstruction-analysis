@@ -28,6 +28,7 @@ class MRIDataset(Dataset):
         data_dir: Path,
         model_type: str,
         split_file: Path,
+        use_artifacts: bool,
         split_key: Literal["train", "val", "test", "train_val"],
         acceleration: int = 4,
         center_fraction: float = 0.08,
@@ -37,6 +38,8 @@ class MRIDataset(Dataset):
         Args:
             data_dir: Path to the directory containing .h5 MRI data files.
             model_type: Model type, e.g., 'varnet' or 'unet'.
+            use_artifacts: If False, skips any files flagged as "is_artifact" in JSON.
+                Should be False for Reconstruction, True for Anomaly Classification.
             split_file: Path to the JSON file specifying dataset splits.
             split_key: Key in the split file to select the dataset split.
             acceleration: Acceleration factor for undersampling.
@@ -50,6 +53,9 @@ class MRIDataset(Dataset):
         """The undersampling rate applied to the k-space."""
         self.center_fraction: float = center_fraction
         """The proportion of low-frequency lines kept in the center."""
+        self.use_artifacts: bool = use_artifacts
+        """Flag determining whether to include scans with artifacts."""
+
         self.examples: list[tuple[Path, int]] = []
         """List mapping a global index to a specific file path and slice index within
         that file."""
@@ -81,10 +87,16 @@ class MRIDataset(Dataset):
 
             meta = file_metadata[file_path.name]
 
+            artifact_slices = set(meta["artifact_slices"])
+
             with h5py.File(file_path, "r") as f:
                 if "kspace" in f and "reconstruction_rss" in f:
                     num_slices = f["kspace"].shape[0]
                     for slice_idx in range(num_slices):
+                        # Artifact filtering (if enabled)
+                        if not self.use_artifacts and slice_idx in artifact_slices:
+                            continue
+
                         self.examples.append((file_path, slice_idx))
 
                         # Store grouping and stratification metadata directly from JSON

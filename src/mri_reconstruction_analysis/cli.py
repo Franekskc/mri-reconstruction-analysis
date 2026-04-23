@@ -50,13 +50,22 @@ class LossType(str, Enum):
 
 @app.command()
 def generate_split(
+    contrast: AllowedContrast = typer.Option(
+        ...,
+        "--contrast",
+        "-c",
+        help="Filter dataset by a specific contrast type. "
+        "Use 'all' to include all contrasts.",
+    ),
     annotation_file: Path = typer.Option(
         ANNOTATIONS_FILE, help="Path to the CSV annotation file."
     ),
     data_dir: Path = typer.Option(
         MRI_FILES_DIR, help="Path to the directory with .h5 files."
     ),
-    output_file: Path = typer.Option(None, help="Output JSON splits file name."),
+    output_file: Path = typer.Option(
+        None, help="Output JSON splits file name. Sets automatically if not provided."
+    ),
     test_size: float = typer.Option(
         0.2, help="Fraction of data for the final test vault."
     ),
@@ -67,19 +76,9 @@ def generate_split(
         AllowedFraction.full,
         help="Fraction of TOTAL data to use for tuning/development.",
     ),
-    contrast: AllowedContrast | None = typer.Option(
-        ...,
-        "--contrast",
-        "-c",
-        help="Filter dataset by a specific contrast type. If None, uses all.",
-    ),
 ):
     """Generate a reproducible, stratified train/test split (JSON)."""
-    # Normalize contrast to uppercase to avoid case-sensitivity issues from CLI
-    if contrast:
-        contrast = contrast.upper()
-        typer.secho(f"Target contrast selected: {contrast}", fg=typer.colors.CYAN)
-
+    typer.secho(f"Target contrast selected: {contrast}", fg=typer.colors.CYAN)
     typer.secho(f"Analyzing dataset in: {data_dir}", fg=typer.colors.CYAN)
 
     # Extract the raw float value from the Enum
@@ -87,7 +86,7 @@ def generate_split(
 
     # Automatically generate an output filename if it isn't provided
     if output_file is None:
-        output_file = DATA_DIR / f"data_split_{subset_fraction.name}.json"
+        output_file = DATA_DIR / f"data_split_{contrast}_{subset_fraction.name}.json"
 
     try:
         train_count, val_count, test_count = create_data_splits(
