@@ -1,6 +1,6 @@
 """Data splitting logic for MRI reconstruction analysis.
 
-This module provides functionality to create train/validation and test splits from a
+This module provides functionality to create train, validation and test splits from a
 directory of .h5 files, using stratification based on contrast type and health status.
 It also supports optional subsetting of the dataset for faster experimentation.
 The resulting splits are saved in a JSON file.
@@ -21,9 +21,10 @@ def create_data_splits(
     annotations_file: Path,
     output_file: Path,
     test_size: float = 0.2,
+    val_size: float = 0.2,
     subset_fraction: float = 1.0,
-) -> tuple[int, int]:
-    """Create a data split for train/validation and test splits.
+) -> tuple[int, int, int]:
+    """Create a data splits for train, validation and test sets.
 
     Scans the directory, reads annotations from CSV to create super-classes,
     optionally reduces the dataset size, performs a stratified split,
@@ -34,10 +35,11 @@ def create_data_splits(
         annotations_file: Path to CSV file with disease/lesion labels.
         output_file: Path where the JSON file will be saved.
         test_size: Fraction of data to use for test split.
+        val_size: Fraction of data to use for the validation split.
         subset_fraction: Fraction of dataset to use for experimentation.
 
     Returns:
-        tuple: (num_train_val, num_test) - counts of files in each split.
+        tuple: (num_train, num_val, num_test) - counts of files in each split.
     """
     # Load the CSV annotations
     try:
@@ -103,7 +105,7 @@ def create_data_splits(
         patient_ids = patient_ids[subset_idx]
         stratification_classes = stratification_classes[subset_idx]
 
-    # === Final Train/Test Split ===
+    # === Test Split ===
     n_splits_test = max(2, int(round(1.0 / test_size)))
     sgkf_test = StratifiedGroupKFold(
         n_splits=n_splits_test, shuffle=True, random_state=SEED
@@ -114,13 +116,53 @@ def create_data_splits(
         sgkf_test.split(X=dummy_x, y=stratification_classes, groups=patient_ids)
     )
 
+    # === Extract Validation Set from Train_Val ===
+    relative_val_size = val_size / (1.0 - test_size)
+    n_splits_val = max(2, int(round(1.0 / relative_val_size)))
+    sgkf_val = StratifiedGroupKFold(
+        n_splits=n_splits_val, shuffle=True, random_state=SEED
+    )
+
+    files_tv = files[train_val_idx]
+    patients_tv = patient_ids[train_val_idx]
+    classes_tv = stratification_classes[train_val_idx]
+    dummy_x_tv = np.zeros(len(files_tv))
+
+    train_idx_rel, val_idx_rel = next(
+        sgkf_val.split(X=dummy_x_tv, y=classes_tv, groups=patients_tv)
+    )
+
+    def format_split(
+        indices: np.ndarray, f_arr: np.ndarray, c_arr: np.ndarray, p_arr: np.ndarray
+    ) -> list[dict[str, str]]:
+        """Format the output as list of dicts.
+
+        Args:
+            indices: Array of indices to include in this split.
+            f_arr: Array of filenames corresponding to all data.
+            c_arr: Array of super-classes corresponding to all data.
+            p_arr: Array of patient IDs corresponding to all data.
+
+        Returns:
+            list[dict[str, str]]: with keys "file", "super_class", "patient_id".
+        """
+        return [
+            {
+                "file": f_arr[i],
+                "super_class": c_arr[i],
+                "patient_id": p_arr[i],
+            }
+            for i in indices
+        ]
+
     # === Save to JSON file ===
     split_dict = {
-        "train_val": files[train_val_idx].tolist(),
-        "test": files[test_idx].tolist(),
+        "train": format_split(train_idx_rel, files_tv, classes_tv, patients_tv),
+        "val": format_split(val_idx_rel, files_tv, classes_tv, patients_tv),
+        "test": format_split(test_idx, files, stratification_classes, patient_ids),
     }
 
     with open(output_file, "w") as f:
         json.dump(split_dict, f, indent=4)
 
-    return len(split_dict["train_val"]), len(split_dict["test"])
+    return len(split_dict["train"]), len(split_dict["val"]), len(split_dict["test"])

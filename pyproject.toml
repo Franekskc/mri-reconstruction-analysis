@@ -1,6 +1,6 @@
 [project]
 name = "mri-reconstruction-analysis"
-version = "0.3.0"
+version = "0.4.0"
 description = "MRI reconstruction from undersampled k-space and its impact on image classification performance using deep learning"
 readme = "README.md"
 requires-python = ">=3.13"
@@ -8,6 +8,7 @@ dependencies = [
     "fastmri>=0.3.0",
     "h5py>=3.16.0",
     "matplotlib>=3.10.8",
+    "optuna>=4.8.0",
     "polars>=1.39.3",
     "pyarrow>=23.0.1",
     "pytest>=9.0.3",
@@ -18,6 +19,7 @@ dependencies = [
     "torch>=2.6.0",
     "tqdm>=4.67.3",
     "typer>=0.24.1",
+    "wandb>=0.26.0",
 ]
 
 [build-system]

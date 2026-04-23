@@ -1,15 +1,11 @@
 # Common training parameters
 training:
   loss_type: l1
-  learning_rate: 0.0003
-  weight_decay: 0.0001
   epochs: 10
-  batch_size: 1
+  use_cross_validation: false
   k_folds: 5
-  validation_interval: 200
-  tune_mode: false
   early_stopping:
-    patience: 5
+    patience: 10
     min_delta: 0.0
 
 mri_params:
@@ -19,14 +15,24 @@ mri_params:
 # Model-specific parameters
 models:
   varnet:
-    num_cascades: 8
-    sens_chans: 8
-    sens_pools: 4
-    chans: 18
-    pools: 4
+    learning_rate: 0.0003
+    weight_decay: 0.0001
+    batch_size: 2
+    validation_interval: 50
+    model_specific:
+      num_cascades: 8
+      sens_chans: 8
+      sens_pools: 4
+      chans: 18
+      pools: 4
     
   unet:
-    in_chans: 1
-    out_chans: 1
-    chans: 32
-    num_pool_layers: 4
+    learning_rate: 0.0001
+    weight_decay: 0.0001
+    batch_size: 4
+    validation_interval: 200
+    model_specific:
+      in_chans: 1
+      out_chans: 1
+      chans: 32
+      num_pool_layers: 4
