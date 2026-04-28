@@ -147,6 +147,7 @@ class MRITrainer:
                 split_key="train",
                 acceleration=self.mri_cfg["acceleration"],
                 center_fraction=self.mri_cfg["center_fraction"],
+                use_artifacts=False,  # exclude artifacts for reconstruction
             )
 
             val_dataset = MRIDataset(
@@ -156,6 +157,7 @@ class MRITrainer:
                 split_key="val",
                 acceleration=self.mri_cfg["acceleration"],
                 center_fraction=self.mri_cfg["center_fraction"],
+                use_artifacts=False,  # exclude artifacts for reconstruction
             )
 
             train_loader = DataLoader(

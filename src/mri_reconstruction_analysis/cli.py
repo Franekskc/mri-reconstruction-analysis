@@ -14,6 +14,7 @@ from mri_reconstruction_analysis.const import (
     MRI_FILES_DIR,
     TIMESTAMP,
     TRAIN_CONFIG_FILE,
+    AllowedContrast,
 )
 from mri_reconstruction_analysis.data.data_splitter import create_data_splits
 from mri_reconstruction_analysis.train.trainer import MRITrainer
@@ -49,13 +50,22 @@ class LossType(str, Enum):
 
 @app.command()
 def generate_split(
+    contrast: AllowedContrast = typer.Option(
+        ...,
+        "--contrast",
+        "-c",
+        help="Filter dataset by a specific contrast type. "
+        "Use 'all' to include all contrasts.",
+    ),
     annotation_file: Path = typer.Option(
         ANNOTATIONS_FILE, help="Path to the CSV annotation file."
     ),
     data_dir: Path = typer.Option(
         MRI_FILES_DIR, help="Path to the directory with .h5 files."
     ),
-    output_file: Path = typer.Option(None, help="Output JSON splits file name."),
+    output_file: Path = typer.Option(
+        None, help="Output JSON splits file name. Sets automatically if not provided."
+    ),
     test_size: float = typer.Option(
         0.2, help="Fraction of data for the final test vault."
     ),
@@ -68,6 +78,7 @@ def generate_split(
     ),
 ):
     """Generate a reproducible, stratified train/test split (JSON)."""
+    typer.secho(f"Target contrast selected: {contrast}", fg=typer.colors.CYAN)
     typer.secho(f"Analyzing dataset in: {data_dir}", fg=typer.colors.CYAN)
 
     # Extract the raw float value from the Enum
@@ -75,13 +86,14 @@ def generate_split(
 
     # Automatically generate an output filename if it isn't provided
     if output_file is None:
-        output_file = DATA_DIR / f"data_split_{subset_fraction.name}.json"
+        output_file = DATA_DIR / f"data_split_{contrast}_{subset_fraction.name}.json"
 
     try:
         train_count, val_count, test_count = create_data_splits(
             data_dir=data_dir,
             annotations_file=annotation_file,
             output_file=output_file,
+            target_contrast=contrast,
             test_size=test_size,
             val_size=val_size,
             subset_fraction=fraction_value,
@@ -111,7 +123,7 @@ def train(
         TRAIN_CONFIG_FILE, help="Path to the main configuration YAML file."
     ),
     split_file: str = typer.Option(
-        "data_split_full.json", help="Name of the JSON data splits file."
+        "data_split_AXT1_full.json", help="Name of the JSON data splits file."
     ),
     data_dir: Path = typer.Option(
         MRI_FILES_DIR, help="Path to the directory with MRI files."
@@ -187,7 +199,7 @@ def tune(
         TRAIN_CONFIG_FILE, help="Path to the main configuration YAML file."
     ),
     split_file: str = typer.Option(
-        "data_split_full.json", help="Name of the JSON data splits file."
+        "data_split_AXT1_full.json", help="Name of the JSON data splits file."
     ),
     data_dir: Path = typer.Option(
         MRI_FILES_DIR, help="Path to the directory with MRI files."
@@ -233,7 +245,6 @@ def tune(
         # === HYPERPARAMETER SEARCH SPACE ===
         lr = trial.suggest_float("learning_rate", 1e-5, 1e-2, log=True)
         weight_decay = trial.suggest_float("weight_decay", 1e-6, 1e-2, log=True)
-        batch_size = trial.suggest_categorical("batch_size", [1, 2, 4])
 
         # Override the values in the config
         trial_config["models"][model.value]["learning_rate"] = lr
@@ -247,7 +258,6 @@ def tune(
             trial_config["models"]["varnet"]["num_cascades"] = cascades
             trial_config["models"]["varnet"]["model_specific"]["chans"] = chans
             trial_config["models"]["varnet"]["model_specific"]["pools"] = pools
-            trial_config["models"]["varnet"]["batch_size"] = batch_size
         elif model.value == "unet":
             chans = trial.suggest_categorical("chans", [16, 32, 64])
             pools = trial.suggest_int("num_pool_layers", 3, 5)
@@ -255,6 +265,8 @@ def tune(
 
             trial_config["models"]["unet"]["model_specific"]["chans"] = chans
             trial_config["models"]["unet"]["model_specific"]["num_pool_layers"] = pools
+
+        trial_config["models"][model.value]["batch_size"] = batch_size
 
         typer.secho(f"\n--- Starting Trial {trial.number} ---", fg=typer.colors.YELLOW)
 
@@ -266,9 +278,10 @@ def tune(
             if "out of memory" in str(e).lower():
                 typer.secho(
                     f"CUDA Out of Memory in Trial {trial.number}. Skipping parameters.",
-                    fg=typer.colors.RED
+                    fg=typer.colors.RED,
                 )
                 import torch
+
                 torch.cuda.empty_cache()
                 raise optuna.TrialPruned() from e
             else:
