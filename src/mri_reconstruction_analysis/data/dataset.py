@@ -38,7 +38,7 @@ class MRIDataset(Dataset):
         Args:
             data_dir: Path to the directory containing .h5 MRI data files.
             model_type: Model type, e.g., 'varnet' or 'unet'.
-            use_artifacts: If False, skips any files flagged as "is_artifact" in JSON.
+            use_artifacts: If False, skips any slices flagged as artifacts in JSON.
                 Should be False for Reconstruction, True for Anomaly Classification.
             split_file: Path to the JSON file specifying dataset splits.
             split_key: Key in the split file to select the dataset split.
@@ -138,6 +138,8 @@ class MRIDataset(Dataset):
             - "num_low_frequencies": scalar
             - "target": shape (h, w)
         """
+        import fastmri
+
         _, _, w = kspace_slice.shape
         mask_np, num_low_freq = generate_mask(
             w, self.acceleration, self.center_fraction
@@ -146,16 +148,19 @@ class MRIDataset(Dataset):
         mask_reshaped = mask_np.reshape(1, 1, w)
         masked_kspace_np = kspace_slice * mask_reshaped
 
-        norm_factor = np.abs(masked_kspace_np).max()
+        masked_kspace_complex = torch.from_numpy(masked_kspace_np).to(torch.complex64)
+        masked_kspace_real = torch.view_as_real(masked_kspace_complex)
+
+        zero_filled = fastmri.ifft2c(masked_kspace_real)
+        zero_filled_abs = fastmri.complex_abs(zero_filled)
+        zero_filled_rss = fastmri.rss(zero_filled_abs, dim=0)
+
+        norm_factor = zero_filled_rss.max().item()
         norm_factor = norm_factor if norm_factor > 0 else 1.0
 
-        masked_kspace_np = masked_kspace_np / norm_factor
-        target_image = target_image / norm_factor
-
-        masked_kspace_complex = torch.from_numpy(masked_kspace_np).to(torch.complex64)
-        masked_kspace = torch.view_as_real(masked_kspace_complex)
+        masked_kspace = masked_kspace_real / norm_factor
+        target = torch.from_numpy(target_image).float() / norm_factor
         mask = torch.from_numpy(mask_np).view(1, 1, w, 1).bool()
-        target = torch.from_numpy(target_image).float()
 
         return {
             "masked_kspace": masked_kspace,

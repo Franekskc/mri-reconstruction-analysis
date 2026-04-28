@@ -123,7 +123,7 @@ def train(
         TRAIN_CONFIG_FILE, help="Path to the main configuration YAML file."
     ),
     split_file: str = typer.Option(
-        "data_split_full.json", help="Name of the JSON data splits file."
+        "data_split_AXT1_full.json", help="Name of the JSON data splits file."
     ),
     data_dir: Path = typer.Option(
         MRI_FILES_DIR, help="Path to the directory with MRI files."
@@ -199,7 +199,7 @@ def tune(
         TRAIN_CONFIG_FILE, help="Path to the main configuration YAML file."
     ),
     split_file: str = typer.Option(
-        "data_split_full.json", help="Name of the JSON data splits file."
+        "data_split_AXT1_full.json", help="Name of the JSON data splits file."
     ),
     data_dir: Path = typer.Option(
         MRI_FILES_DIR, help="Path to the directory with MRI files."
@@ -245,7 +245,6 @@ def tune(
         # === HYPERPARAMETER SEARCH SPACE ===
         lr = trial.suggest_float("learning_rate", 1e-5, 1e-2, log=True)
         weight_decay = trial.suggest_float("weight_decay", 1e-6, 1e-2, log=True)
-        batch_size = trial.suggest_categorical("batch_size", [1, 2, 4])
 
         # Override the values in the config
         trial_config["models"][model.value]["learning_rate"] = lr
@@ -259,7 +258,6 @@ def tune(
             trial_config["models"]["varnet"]["num_cascades"] = cascades
             trial_config["models"]["varnet"]["model_specific"]["chans"] = chans
             trial_config["models"]["varnet"]["model_specific"]["pools"] = pools
-            trial_config["models"]["varnet"]["batch_size"] = batch_size
         elif model.value == "unet":
             chans = trial.suggest_categorical("chans", [16, 32, 64])
             pools = trial.suggest_int("num_pool_layers", 3, 5)
@@ -267,6 +265,8 @@ def tune(
 
             trial_config["models"]["unet"]["model_specific"]["chans"] = chans
             trial_config["models"]["unet"]["model_specific"]["num_pool_layers"] = pools
+
+        trial_config["models"][model.value]["batch_size"] = batch_size
 
         typer.secho(f"\n--- Starting Trial {trial.number} ---", fg=typer.colors.YELLOW)
 
