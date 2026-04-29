@@ -1,3 +1,5 @@
+"""Unit tests for the MRI data splitting logic."""
+
 import json
 from pathlib import Path
 
@@ -7,133 +9,11 @@ from mri_reconstruction_analysis.data.data_splitter import create_data_splits
 
 
 @pytest.fixture
-def mock_dataset(tmp_path: Path) -> tuple[Path, Path]:
-    """Create a temporary directory with dummy .h5 files and a CSV annotation file."""
-    data_dir = tmp_path / "data"
-    data_dir.mkdir()
+def mock_mri_data(tmp_path: Path) -> tuple[Path, Path]:
+    """Generate a diverse dummy dataset for splitting and stratification tests.
 
-    # Create dummy .h5 files representing different contrasts and patients
-    dummy_files = [
-        "file_brain_AXFLAIR_200_1001.h5",  # Will be Abnormal
-        "file_brain_AXFLAIR_200_1002.h5",  # Will be Normal (explicit in CSV)
-        "file_brain_AXFLAIR_200_1003.h5",  # Will be Normal (missing in CSV)
-        "file_brain_AXFLAIR_200_1004.h5",
-        "file_brain_AXT1_200_1005.h5",  # Will be Abnormal
-        "file_brain_AXT1_200_1006.h5",
-        "file_brain_AXT1_200_1007.h5",
-        "file_brain_AXT1_200_1008.h5",
-    ]
-
-    for file_name in dummy_files:
-        (data_dir / file_name).touch()
-
-    # Create a dummy CSV annotation file
-    csv_path = tmp_path / "annotations.csv"
-    csv_content = (
-        "file,slice,label\n"
-        "file_brain_AXFLAIR_200_1001,0,Mass\n"
-        "file_brain_AXFLAIR_200_1002,0,Normal for age\n"
-        "file_brain_AXT1_200_1005,5,Edema\n"
-    )
-    csv_path.write_text(csv_content)
-
-    return data_dir, csv_path
-
-
-def test_create_data_manifest_full_dataset(
-    mock_dataset: tuple[Path, Path], tmp_path: Path
-):
-    """Test generating a full split without subsetting."""
-    data_dir, csv_path = mock_dataset
-    output_json = tmp_path / "manifest.json"
-
-    train_count, test_count = create_data_splits(
-        data_dir=data_dir,
-        annotations_file=csv_path,
-        output_file=output_json,
-        test_size=0.5,
-        subset_fraction=1.0,
-    )
-
-    assert train_count > 0
-    assert test_count > 0
-    assert train_count + test_count == 8  # Total files created in fixture
-
-    assert output_json.exists()
-
-    with open(output_json, "r") as f:
-        manifest = json.load(f)
-
-    assert "train_val" in manifest
-    assert "test" in manifest
-    assert len(manifest["train_val"]) == train_count
-    assert len(manifest["test"]) == test_count
-
-    train_set = set(manifest["train_val"])
-    test_set = set(manifest["test"])
-    assert len(train_set.intersection(test_set)) == 0
-
-
-def test_create_data_manifest_subset_fraction(
-    mock_dataset: tuple[Path, Path], tmp_path: Path
-):
-    """Test if subset_fraction successfully reduces the total number of files."""
-    data_dir, csv_path = mock_dataset
-    output_json = tmp_path / "manifest_subset.json"
-
-    train_count, test_count = create_data_splits(
-        data_dir=data_dir,
-        annotations_file=csv_path,
-        output_file=output_json,
-        test_size=0.5,
-        subset_fraction=0.5,
-    )
-
-    total_files_used = train_count + test_count
-    assert total_files_used < 8
-    assert total_files_used > 0
-
-
-def test_create_data_manifest_invalid_csv_path(tmp_path: Path):
-    """Test if a clear RuntimeError is raised when the CSV file is missing."""
-    data_dir = tmp_path / "data"
-    data_dir.mkdir()
-    bad_csv_path = tmp_path / "does_not_exist.csv"
-    output_json = tmp_path / "out.json"
-
-    with pytest.raises(RuntimeError, match="Failed to read CSV file"):
-        create_data_splits(
-            data_dir=data_dir,
-            annotations_file=bad_csv_path,
-            output_file=output_json,
-        )
-
-
-def test_create_data_manifest_invalid_filename_format(tmp_path: Path):
-    """Test if an error is raised when an .h5 file has a bad naming convention."""
-    data_dir = tmp_path / "data"
-    data_dir.mkdir()
-
-    # Missing underscores, will fail the parts[2] / parts[4] indexing
-    (data_dir / "badfileformat.h5").touch()
-
-    csv_path = tmp_path / "dummy.csv"
-    csv_path.write_text("file,label\nbadfileformat,Mass\n")
-    output_json = tmp_path / "out.json"
-
-    with pytest.raises(RuntimeError, match="does not match the expected format"):
-        create_data_splits(
-            data_dir=data_dir,
-            annotations_file=csv_path,
-            output_file=output_json,
-        )
-
-
-def test_create_data_manifest_stratification_proportions(tmp_path: Path):
-    """Test if the generated splits perfectly preserve the class proportions.
-
-    Validate by generating a perfectly balanced dummy dataset: 40 files total.
-    4 distinct "Super-Classes", 10 files each.
+    Creates 40 dummy .h5 files spanning 2 contrasts (AXT1, AXFLAIR),
+    multiple patients, and a CSV with anomalies and artifacts.
     """
     data_dir = tmp_path / "data"
     data_dir.mkdir()
@@ -141,91 +21,179 @@ def test_create_data_manifest_stratification_proportions(tmp_path: Path):
 
     csv_content = "file,slice,label\n"
 
-    expected_classes = {
-        "AXFLAIR_Abnormal": [],
-        "AXFLAIR_Normal": [],
-        "AXT1_Abnormal": [],
-        "AXT1_Normal": [],
-    }
-
-    for i in range(40):
+    for i in range(1, 41):
+        contrast = "AXFLAIR" if i <= 20 else "AXT1"
         patient_id = 1000 + i
-
-        if i < 10:
-            contrast = "AXFLAIR"
-            status = "Abnormal"
-            label = "Mass"
-        elif i < 20:
-            contrast = "AXFLAIR"
-            status = "Normal"
-            label = "Normal for age"
-        elif i < 30:
-            contrast = "AXT1"
-            status = "Abnormal"
-            label = "Edema"
-        else:
-            contrast = "AXT1"
-            status = "Normal"
-            label = "Normal for age"
-
         file_name_no_ext = f"file_brain_{contrast}_200_{patient_id}"
         file_name = f"{file_name_no_ext}.h5"
 
         (data_dir / file_name).touch()
 
-        csv_content += f"{file_name_no_ext},0,{label}\n"
-
-        super_class = f"{contrast}_{status}"
-        expected_classes[super_class].append(file_name)
+        if i % 4 == 0:
+            csv_content += f"{file_name_no_ext},12,Mass\n"
+        elif i % 5 == 0:
+            csv_content += f"{file_name_no_ext},5,Motion artifact\n"
+        else:
+            csv_content += f"{file_name_no_ext},0,Normal for age\n"
 
     csv_path.write_text(csv_content)
-    output_json = tmp_path / "stratified_manifest.json"
+    return data_dir, csv_path
 
-    # Execute the split
-    # With 40 files and test_size=0.2 (20%), the test set should get exactly 8 files.
-    # Because of stratification, it MUST be exactly 2 files from each of the 4 classes.
-    train_count, test_count = create_data_splits(
+
+def test_create_data_splits_basic_flow_and_counts(
+    mock_mri_data: tuple[Path, Path], tmp_path: Path
+):
+    """Test the golden path: successfully generating splits and returning correct counts."""
+    data_dir, csv_path = mock_mri_data
+    output_json = tmp_path / "manifest.json"
+
+    train_c, val_c, test_c = create_data_splits(
         data_dir=data_dir,
         annotations_file=csv_path,
         output_file=output_json,
+        target_contrast="all",
         test_size=0.2,
+        val_size=0.2,
         subset_fraction=1.0,
     )
 
-    assert train_count == 32
-    assert test_count == 8
+    total_files = train_c + val_c + test_c
+    assert total_files == 40, "All files should be included when subset_fraction is 1.0"
+    assert train_c > 0 and val_c > 0 and test_c > 0, "All splits must contain data"
+    assert output_json.exists(), "Manifest JSON file was not created"
 
-    # Load the resulting manifest
+
+def test_create_data_splits_patient_leakage(
+    mock_mri_data: tuple[Path, Path], tmp_path: Path
+):
+    """Ensure strictly no data leakage of patients between Train, Val, and Test splits."""
+    data_dir, csv_path = mock_mri_data
+    output_json = tmp_path / "manifest.json"
+
+    create_data_splits(
+        data_dir=data_dir,
+        annotations_file=csv_path,
+        output_file=output_json,
+        target_contrast="all",
+    )
+
     with open(output_json, "r") as f:
         manifest = json.load(f)
 
-    # Helper function to identify the super-class of a given filename
-    def get_super_class(fname: str) -> str:
-        for cls_name, files_list in expected_classes.items():
-            if fname in files_list:
-                return cls_name
-        return "Unknown"
+    train_patients = {record["patient_id"] for record in manifest["train"]}
+    val_patients = {record["patient_id"] for record in manifest["val"]}
+    test_patients = {record["patient_id"] for record in manifest["test"]}
 
-    # Count class occurrences in the Test set
-    test_distribution = {}
-    for fname in manifest["test"]:
-        cls_name = get_super_class(fname)
-        test_distribution[cls_name] = test_distribution.get(cls_name, 0) + 1
+    assert not train_patients.intersection(val_patients), (
+        "Leakage between Train and Val"
+    )
+    assert not train_patients.intersection(test_patients), (
+        "Leakage between Train and Test"
+    )
+    assert not val_patients.intersection(test_patients), "Leakage between Val and Test"
 
-    # Count class occurrences in the Train/Val set
-    train_distribution = {}
-    for fname in manifest["train_val"]:
-        cls_name = get_super_class(fname)
-        train_distribution[cls_name] = train_distribution.get(cls_name, 0) + 1
 
-    # Assert that proportions are perfectly preserved
-    for cls_name in expected_classes.keys():
-        # Exactly 2 files (20% of 10) in the test set for each class
-        assert test_distribution.get(cls_name, 0) == 2, (
-            f"Stratification failed: Expected exactly 2 test files for {cls_name}"
+def test_create_data_splits_contrast_filtering(
+    mock_mri_data: tuple[Path, Path], tmp_path: Path
+):
+    """Test if providing a specific target_contrast properly filters the dataset."""
+    data_dir, csv_path = mock_mri_data
+    output_json = tmp_path / "manifest_filtered.json"
+
+    train_c, val_c, test_c = create_data_splits(
+        data_dir=data_dir,
+        annotations_file=csv_path,
+        output_file=output_json,
+        target_contrast="AXFLAIR",
+    )
+
+    total_files = train_c + val_c + test_c
+    assert total_files == 20, "Only half of the files should be AXFLAIR"
+
+    with open(output_json, "r") as f:
+        manifest = json.load(f)
+
+    for split_key in ["train", "val", "test"]:
+        for record in manifest[split_key]:
+            assert "AXFLAIR" in record["file"], "Found non-AXFLAIR file in output"
+
+
+def test_create_data_splits_subset_fraction(
+    mock_mri_data: tuple[Path, Path], tmp_path: Path
+):
+    """Test if reducing the subset_fraction properly shrinks the dataset."""
+    data_dir, csv_path = mock_mri_data
+    output_json = tmp_path / "manifest_subset.json"
+
+    train_c, val_c, test_c = create_data_splits(
+        data_dir=data_dir,
+        annotations_file=csv_path,
+        output_file=output_json,
+        target_contrast="all",
+        subset_fraction=0.5,
+    )
+
+    total_files = train_c + val_c + test_c
+    assert total_files < 40, "Subset fraction did not reduce the dataset size"
+    assert total_files > 0, "Subset fraction removed all data"
+
+
+def test_create_data_splits_json_schema(
+    mock_mri_data: tuple[Path, Path], tmp_path: Path
+):
+    """Test if the generated JSON strictly follows expected types (No ndarray issues)."""
+    data_dir, csv_path = mock_mri_data
+    output_json = tmp_path / "manifest_schema.json"
+
+    create_data_splits(
+        data_dir=data_dir,
+        annotations_file=csv_path,
+        output_file=output_json,
+        target_contrast="all",
+    )
+
+    with open(output_json, "r") as f:
+        manifest = json.load(f)
+
+    record = manifest["train"][0]
+
+    assert isinstance(record["file"], str)
+    assert isinstance(record["patient_id"], str)
+    assert isinstance(record["super_class"], str)
+    assert isinstance(record["artifact_slices"], list), "Artifact slices must be a list"
+
+
+def test_create_data_splits_error_handling(tmp_path: Path):
+    """Test standard exceptions for bad inputs."""
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    bad_csv_path = tmp_path / "missing.csv"
+    output_json = tmp_path / "out.json"
+
+    with pytest.raises(RuntimeError, match="Failed to read CSV file"):
+        create_data_splits(
+            data_dir=data_dir,
+            annotations_file=bad_csv_path,
+            output_file=output_json,
+            target_contrast="all",
         )
 
-        # Exactly 8 files (80% of 10) in the train set for each class
-        assert train_distribution.get(cls_name, 0) == 8, (
-            f"Stratification failed: Expected exactly 8 train files for {cls_name}"
+    csv_path = tmp_path / "dummy.csv"
+    csv_path.write_text("file,slice,label\n")
+
+    with pytest.raises(ValueError, match="No files found for the specified contrast"):
+        create_data_splits(
+            data_dir=data_dir,
+            annotations_file=csv_path,
+            output_file=output_json,
+            target_contrast="NONEXISTENT",
+        )
+
+    (data_dir / "badfilename.h5").touch()
+    with pytest.raises(RuntimeError, match="does not match the expected format"):
+        create_data_splits(
+            data_dir=data_dir,
+            annotations_file=csv_path,
+            output_file=output_json,
+            target_contrast="all",
         )

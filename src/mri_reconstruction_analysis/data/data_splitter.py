@@ -194,10 +194,10 @@ def create_data_splits(
         """
         return [
             {
-                "file": f_arr[i],
-                "super_class": c_arr[i],
-                "patient_id": p_arr[i],
-                "artifact_slices": art_arr[i],  # Zapisujemy listę indeksów
+                "file": str(f_arr[i]),
+                "super_class": str(c_arr[i]),
+                "patient_id": str(p_arr[i]),
+                "artifact_slices": [int(x) for x in art_arr[i]],
             }
             for i in indices
         ]
