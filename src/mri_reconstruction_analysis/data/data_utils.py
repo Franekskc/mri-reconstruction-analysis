@@ -1,6 +1,10 @@
 """Utility functions for MRI reconstruction data processing."""
 
+import fastmri
 import numpy as np
+import torch
+from fastmri.data.subsample import EquispacedMaskFractionFunc
+from fastmri.data.transforms import to_tensor
 
 
 def center_crop_numpy(data: np.ndarray, shape: tuple[int, int]) -> np.ndarray:
@@ -32,32 +36,29 @@ def center_crop_numpy(data: np.ndarray, shape: tuple[int, int]) -> np.ndarray:
 
 
 def generate_mask(
-    width: int, acceleration: int = 4, center_fraction: float = 0.08
-) -> tuple[np.ndarray, int]:
-    """Generate a 1D undersampling mask for MRI k-space data.
+    shape: tuple[int, ...],
+    acceleration: int = 4,
+    center_fraction: float = 0.08,
+    seed: int | None = None,
+) -> tuple[torch.Tensor, int]:
+    """Generate a 1D equidistant undersampling mask for brain MRI k-space data.
+
+    This uses the official `EquiSpacedMaskFunc` from the fastMRI library.
 
     Args:
-        width: The width of the k-space (number of frequency lines).
+        shape: The shape of the k-space tensor (e.g., [coils, height, width, 2]).
         acceleration: Acceleration factor for undersampling.
         center_fraction: Fraction of center k-space lines to keep.
+        seed: Seed for random offset generation (use fixed seed for validation/test).
 
     Returns:
-        tuple[np.ndarray, int]: A tuple containing the undersampling mask
-            (1D numpy array) and the number of center frequencies retained.
+        tuple[torch.Tensor, int]: A tuple containing the undersampling mask tensor
+            and the number of center frequencies retained.
     """
-    num_center = int(width * center_fraction)
-    pad = (width - num_center) // 2
-    mask = np.zeros(width, dtype=np.float32)
-    mask[pad : pad + num_center] = 1
-
-    num_total_lines = width // acceleration
-    num_remaining = num_total_lines - num_center
-
-    if num_remaining > 0:
-        available_indices = list(range(0, pad)) + list(range(pad + num_center, width))
-        chosen = np.random.choice(available_indices, num_remaining, replace=False)
-        mask[chosen] = 1
-
+    mask_func = EquispacedMaskFractionFunc(
+        center_fractions=[center_fraction], accelerations=[acceleration], seed=seed
+    )
+    mask, num_center = mask_func(shape)
     return mask, num_center
 
 
@@ -66,32 +67,36 @@ def simulate_undersampling(
     target_shape: tuple[int, int],
     acceleration: int = 4,
     center_fraction: float = 0.08,
+    seed: int | None = None,
 ) -> np.ndarray:
-    """Simulate accelerated MRI acquisition.
+    """Simulate accelerated MRI acquisition using official fastMRI PyTorch transforms.
 
     Args:
         kspace_slice: The k-space data of shape (num_coils, height, width).
         target_shape: Target shape (height, width) for the output image.
         acceleration: Acceleration factor for undersampling.
         center_fraction: Fraction of center k-space lines to keep.
+        seed: Optional seed for mask generation to ensure reproducibility.
 
     Returns:
-        np.ndarray: The root-sum-of-squares (RSS) image after undersampling and cropping
-            to target_shape.
+        np.ndarray: The root-sum-of-squares (RSS) image after undersampling and
+            cropping.
     """
-    num_coils, height, width = kspace_slice.shape
+    kspace_torch = to_tensor(kspace_slice)
 
-    mask, _ = generate_mask(width, acceleration, center_fraction)
+    mask, _ = generate_mask(
+        shape=kspace_torch.shape,
+        acceleration=acceleration,
+        center_fraction=center_fraction,
+        seed=seed,
+    )
 
-    mask_reshaped = mask.reshape(1, 1, width)
-    masked_kspace = kspace_slice * mask_reshaped
+    masked_kspace = kspace_torch * mask
+    image_complex = fastmri.ifft2c(masked_kspace)
+    image_abs = fastmri.complex_abs(image_complex)
+    rss_image = fastmri.rss(image_abs, dim=0)
 
-    image_coils = np.zeros_like(masked_kspace, dtype=np.complex64)
-    for c in range(num_coils):
-        temp = np.fft.ifftshift(masked_kspace[c])
-        temp = np.fft.ifft2(temp)
-        image_coils[c] = np.fft.fftshift(temp)
+    rss_image_np = rss_image.numpy()
+    rss_cropped = center_crop_numpy(rss_image_np, target_shape)
 
-    rss_image = np.sqrt(np.sum(np.abs(image_coils) ** 2, axis=0))
-
-    return center_crop_numpy(rss_image, target_shape)
+    return rss_cropped
