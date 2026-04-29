@@ -44,8 +44,13 @@ class AllowedFraction(float, Enum):
 class LossType(str, Enum):
     """Enumeration for supported loss functions."""
 
-    l1 = "l1"
     mse = "mse"
+    l1 = "l1"
+    nmse = "nmse"
+    rlne = "rlne"
+    hfen = "hfen"
+    ncc = "ncc"
+    ssim = "ssim"
 
 
 @app.command()

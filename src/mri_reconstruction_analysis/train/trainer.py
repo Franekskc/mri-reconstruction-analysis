@@ -7,7 +7,6 @@ import numpy as np
 import torch
 import torch.nn as nn
 import torch.optim as optim
-import wandb
 import yaml
 from fastmri.data.transforms import center_crop
 from fastmri.models import Unet, VarNet
@@ -15,8 +14,16 @@ from sklearn.model_selection import StratifiedGroupKFold
 from torch.utils.data import DataLoader, SubsetRandomSampler
 from tqdm.auto import tqdm
 
+import wandb
 from mri_reconstruction_analysis.const import BASE_SAVE_DIR
 from mri_reconstruction_analysis.data.dataset import MRIDataset
+from mri_reconstruction_analysis.fr_iqa import (
+    HFENLoss,
+    NCCLoss,
+    NMSELoss,
+    RLNELoss,
+    SSIMLoss,
+)
 from mri_reconstruction_analysis.train.early_stopping import EarlyStopping
 
 
@@ -48,9 +55,19 @@ class MRITrainer:
         # === Loss function selection ===
         criterion = self.config["loss_type"]
         if criterion == "mse":
-            self.loss_type = nn.MSELoss()
+            self.loss_fn = nn.MSELoss()
         elif criterion == "l1":
-            self.loss_type = nn.L1Loss()
+            self.loss_fn = nn.L1Loss()
+        elif criterion == "nmse":
+            self.loss_fn = NMSELoss()
+        elif criterion == "rlne":
+            self.loss_fn = RLNELoss()
+        elif criterion == "hfen":
+            self.loss_fn = HFENLoss()
+        elif criterion == "ncc":
+            self.loss_fn = NCCLoss()
+        elif criterion == "ssim":
+            self.loss_fn = SSIMLoss()
         else:
             raise ValueError(f"Unsupported criterion: {criterion}")
 
@@ -258,7 +275,7 @@ class MRITrainer:
                 optimizer.zero_grad()
 
                 outputs, targets = self._forward_pass(model, batch)
-                loss = self.loss_type(outputs, targets)
+                loss = self.loss_fn(outputs, targets)
 
                 loss.backward()
                 optimizer.step()
@@ -316,7 +333,7 @@ class MRITrainer:
             val_progress = tqdm(val_loader, desc="Validation", leave=False)
             for batch in val_progress:
                 outputs, targets = self._forward_pass(model, batch)
-                loss = self.loss_type(outputs, targets).item()
+                loss = self.loss_fn(outputs, targets).item()
                 val_loss += loss
 
                 # Update the progress bar with the running average validation loss
