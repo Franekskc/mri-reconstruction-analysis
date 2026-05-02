@@ -99,7 +99,7 @@ unfixable = []
 dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**/*.py" = ["D100", "S101"]
+"tests/**/*.py" = ["D100", "S101", "E501"]
 "__init__.py" = ["D104"]
 
 [tool.ruff.format]

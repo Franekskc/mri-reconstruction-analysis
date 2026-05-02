@@ -1,12 +1,15 @@
 """Dataset class for MRI reconstruction supporting multiple model formats."""
 
 import json
+import zlib
 from pathlib import Path
 from typing import Literal
 
+import fastmri
 import h5py
 import numpy as np
 import torch
+from fastmri.data.transforms import to_tensor
 from torch.utils.data import Dataset
 
 from mri_reconstruction_analysis.data.data_utils import (
@@ -55,6 +58,10 @@ class MRIDataset(Dataset):
         """The proportion of low-frequency lines kept in the center."""
         self.use_artifacts: bool = use_artifacts
         """Flag determining whether to include scans with artifacts."""
+        self.split_key: str = split_key
+        """Key to select the dataset split from the JSON file."""
+        self.deterministic_masks: bool = self.split_key in ["val", "test"]
+        """Flag determining whether to use deterministic masks. True for val/test."""
 
         self.examples: list[tuple[Path, int]] = []
         """List mapping a global index to a specific file path and slice index within
@@ -71,10 +78,10 @@ class MRIDataset(Dataset):
             split_dict = json.load(f)
 
         # Merge train and val if cross-validation enabled
-        if split_key == "train_val":
+        if self.split_key == "train_val":
             records = split_dict.get("train", []) + split_dict.get("val", [])
         else:
-            records = split_dict.get(split_key, [])
+            records = split_dict.get(self.split_key, [])
 
         # Create a lookup dictionary for fast metadata retrieval
         file_metadata = {r["file"]: r for r in records}
@@ -97,7 +104,10 @@ class MRIDataset(Dataset):
                         if not self.use_artifacts and slice_idx in artifact_slices:
                             continue
 
-                        self.examples.append((file_path, slice_idx))
+                        seed_str = f"{file_path.name}_{slice_idx}"
+                        fixed_seed = zlib.crc32(seed_str.encode("utf-8"))
+
+                        self.examples.append((file_path, slice_idx, fixed_seed))
 
                         # Store grouping and stratification metadata directly from JSON
                         self.groups.append(meta["patient_id"])
@@ -107,29 +117,40 @@ class MRIDataset(Dataset):
         return len(self.examples)
 
     def __getitem__(self, idx):
-        file_path, slice_idx = self.examples[idx]
+        file_path, slice_idx, fixed_seed = self.examples[idx]
 
         with h5py.File(file_path, "r") as f:
             kspace_slice = f["kspace"][slice_idx]
             target_image = f["reconstruction_rss"][slice_idx]
             max_val = f.attrs.get("max", 1.0)
 
+        current_seed = fixed_seed if self.deterministic_masks else None
+
         # Dispatch logic based on the required model format
         if self.model_type == "varnet":
-            return self._prepare_varnet_data(kspace_slice, target_image)
+            return self._prepare_varnet_data(kspace_slice, target_image, current_seed)
         elif self.model_type == "unet":
-            return self._prepare_unet_data(kspace_slice, target_image, max_val)
+            return self._prepare_unet_data(
+                kspace_slice, target_image, max_val, current_seed
+            )
         else:
             raise ValueError(f"Unknown model type: {self.model_type}")
 
     def _prepare_varnet_data(
-        self, kspace_slice: np.ndarray, target_image: np.ndarray
+        self,
+        kspace_slice: np.ndarray,
+        target_image: np.ndarray,
+        current_seed: int | None,
     ) -> dict[str, torch.Tensor]:
         """Prepare k-space and masks for VarNet.
 
         Args:
             kspace_slice: The k-space data slice, expected shape (coils, h, w).
             target_image: The target image, expected shape (h, w).
+            current_seed: Seed for the random number generator used to determine the
+                starting  offset of the equispaced mask. If None, a random offset is
+                generated on the fly (used for training). If an int, the offset is
+                deterministic (used for consistent validation and testing).
 
         Returns:
             dict[str, torch.Tensor]:
@@ -138,39 +159,37 @@ class MRIDataset(Dataset):
             - "num_low_frequencies": scalar
             - "target": shape (h, w)
         """
-        import fastmri
+        kspace_torch = to_tensor(kspace_slice)  # shape: (coils, h, w, 2)
 
-        _, _, w = kspace_slice.shape
-        mask_np, num_low_freq = generate_mask(
-            w, self.acceleration, self.center_fraction
+        mask, num_low_freq = generate_mask(
+            shape=kspace_torch.shape,
+            acceleration=self.acceleration,
+            center_fraction=self.center_fraction,
+            seed=current_seed,
         )
 
-        mask_reshaped = mask_np.reshape(1, 1, w)
-        masked_kspace_np = kspace_slice * mask_reshaped
+        masked_kspace = kspace_torch * mask
 
-        masked_kspace_complex = torch.from_numpy(masked_kspace_np).to(torch.complex64)
-        masked_kspace_real = torch.view_as_real(masked_kspace_complex)
-
-        zero_filled = fastmri.ifft2c(masked_kspace_real)
+        zero_filled = fastmri.ifft2c(masked_kspace)
         zero_filled_abs = fastmri.complex_abs(zero_filled)
         zero_filled_rss = fastmri.rss(zero_filled_abs, dim=0)
 
         norm_factor = zero_filled_rss.max().item()
         norm_factor = norm_factor if norm_factor > 0 else 1.0
 
-        masked_kspace = masked_kspace_real / norm_factor
-        target = torch.from_numpy(target_image).float() / norm_factor
-        mask = torch.from_numpy(mask_np).view(1, 1, w, 1).bool()
-
         return {
-            "masked_kspace": masked_kspace,
-            "mask": mask,
+            "masked_kspace": masked_kspace / norm_factor,
+            "mask": mask.bool(),
             "num_low_frequencies": torch.tensor(num_low_freq, dtype=torch.long),
-            "target": target,
+            "target": torch.from_numpy(target_image).float() / norm_factor,
         }
 
     def _prepare_unet_data(
-        self, kspace_slice: np.ndarray, target_image: np.ndarray, max_val: float
+        self,
+        kspace_slice: np.ndarray,
+        target_image: np.ndarray,
+        max_val: float,
+        current_seed: int | None,
     ) -> dict[str, torch.Tensor]:
         """Prepare real-valued, cropped images for U-Net.
 
@@ -178,6 +197,10 @@ class MRIDataset(Dataset):
             kspace_slice: The k-space data slice, expected shape (coils, h, w).
             target_image: The target image, expected shape (h, w).
             max_val: Normalization value for the images.
+            current_seed: Seed for the random number generator used to determine the
+                starting  offset of the equispaced mask. If None, a random offset is
+                generated on the fly (used for training). If an int, the offset is
+                deterministic (used for consistent validation and testing).
 
         Returns:
             dict[str, torch.Tensor]:
@@ -187,7 +210,11 @@ class MRIDataset(Dataset):
         fixed_shape = (320, 320)
 
         input_image = simulate_undersampling(
-            kspace_slice, fixed_shape, self.acceleration, self.center_fraction
+            kspace_slice=kspace_slice,
+            target_shape=fixed_shape,
+            acceleration=self.acceleration,
+            center_fraction=self.center_fraction,
+            seed=current_seed,
         )
         target_image = center_crop_numpy(target_image, fixed_shape)
 

@@ -194,32 +194,47 @@ class MRITrainer:
         else:
             print(f"\n{'=' * 20} STRATIFIED K-FOLD CROSS-VALIDATION {'=' * 20}")
 
-            dataset = MRIDataset(
+            train_dataset = MRIDataset(
                 data_dir=Path(self.config["data_dir"]),
                 model_type=self.config["active_model"],
                 split_file=Path(self.config["split_file"]),
                 split_key="train_val",
                 acceleration=self.mri_cfg["acceleration"],
                 center_fraction=self.mri_cfg["center_fraction"],
+                use_artifacts=False,  # exclude artifacts for reconstruction
             )
+
+            val_dataset = MRIDataset(
+                data_dir=Path(self.config["data_dir"]),
+                model_type=self.config["active_model"],
+                split_file=Path(self.config["split_file"]),
+                split_key="train_val",
+                acceleration=self.mri_cfg["acceleration"],
+                center_fraction=self.mri_cfg["center_fraction"],
+                use_artifacts=False,  # exclude artifacts for reconstruction
+            )
+
+            val_dataset.deterministic_masks = True
 
             k_folds: int = self.train_cfg["k_folds"]
             sgkf = StratifiedGroupKFold(n_splits=k_folds)
             fold_results = {}
-            dummy_X = np.zeros(len(dataset))  # noqa: N806
+            dummy_X = np.zeros(len(train_dataset))  # noqa: N806
 
             for fold, (train_ids, val_ids) in enumerate(
-                sgkf.split(X=dummy_X, y=dataset.labels, groups=dataset.groups)
+                sgkf.split(
+                    X=dummy_X, y=train_dataset.labels, groups=train_dataset.groups
+                )
             ):
                 print(f"\n{'=' * 20} FOLD {fold + 1}/{k_folds} {'=' * 20}")
 
                 train_loader = DataLoader(
-                    dataset,
+                    train_dataset,
                     batch_size=self.model_cfg["batch_size"],
                     sampler=SubsetRandomSampler(train_ids),
                 )
                 val_loader = DataLoader(
-                    dataset,
+                    val_dataset,
                     batch_size=self.model_cfg["batch_size"],
                     sampler=SubsetRandomSampler(val_ids),
                 )
