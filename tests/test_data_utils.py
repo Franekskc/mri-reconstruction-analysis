@@ -121,7 +121,7 @@ def test_visualize_mask_patterns():
 
     # --- Visualization ---
     fig, axes = plt.subplots(5, 1, figsize=(10, 4))
-    fig.suptitle("Diagnostic Mask Visualization (Matplotlib Aliasing Fix)", fontsize=14)
+    fig.suptitle("Diagnostic Mask Visualization", fontsize=14)
 
     # Key fixes: vmin=0, vmax=1, and interpolation="none"
     axes[0].imshow(
@@ -180,5 +180,5 @@ def test_visualize_mask_patterns():
     axes[4].axis("off")
 
     plt.tight_layout()
-    plt.savefig(Path(__file__).parent / "test_mask_visualization_fixed.png", dpi=300)
+    plt.savefig(Path(__file__).parent / "test_mask_visualization.png", dpi=300)
     plt.close()
