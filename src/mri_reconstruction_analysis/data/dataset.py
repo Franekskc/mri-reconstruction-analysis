@@ -93,7 +93,7 @@ class MRIDataset(Dataset):
             if self.model_type in ["unet", "varnet"]:
                 # Reconstruction training: Drop the entire file if there's a global
                 # artifact
-                if self.split_key == "train" and has_study_art:
+                if not self.use_artifacts and has_study_art:
                     continue
 
             with h5py.File(file_path, "r") as f:
@@ -107,14 +107,14 @@ class MRIDataset(Dataset):
                         # -----------------------------------------------------
                         # SLICE-LEVEL FILTERING
                         # -----------------------------------------------------
-                        if self.model_type in ["unet", "varnet"]:
+                        if (
+                            not self.use_artifacts
+                            and self.split_key == "train"
+                            and slice_idx in artifact_slices
+                        ):
                             # Reconstruction: Skip slices with artifacts
-                            if (
-                                self.split_key == "train"
-                                and slice_idx in artifact_slices
-                            ):
-                                continue
-                        elif self.model_type == "classifier":
+                            continue
+                        if self.model_type == "classifier":
                             # Classification: Skip slices without anomalies if there's
                             # a study-level anomaly
                             if not is_anomaly and has_study_anom:
