@@ -24,6 +24,8 @@ class MRIDataset(Dataset):
 
     This dataset reads .h5 files, applies appropriate undersampling masks or
     center crops based on the model type, and provides formatted tensors.
+    It utilizes JSON metadata to strictly filter artifacts for reconstruction
+    and isolate precise anomalies for classification training.
     """
 
     def __init__(
@@ -36,18 +38,6 @@ class MRIDataset(Dataset):
         acceleration: int = 4,
         center_fraction: float = 0.08,
     ):
-        """Initialize the MRIDataset.
-
-        Args:
-            data_dir: Path to the directory containing .h5 MRI data files.
-            model_type: Model type, e.g., 'varnet' or 'unet'.
-            use_artifacts: If False, skips any slices flagged as artifacts in JSON.
-                Should be False for Reconstruction, True for Anomaly Classification.
-            split_file: Path to the JSON file specifying dataset splits.
-            split_key: Key in the split file to select the dataset split.
-            acceleration: Acceleration factor for undersampling.
-            center_fraction: Fraction of low-frequency k-space lines to keep.
-        """
         self.data_dir: Path = data_dir
         """The base directory where the dataset files are located."""
         self.model_type: str = model_type.lower()
@@ -61,19 +51,16 @@ class MRIDataset(Dataset):
         self.split_key: str = split_key
         """Key to select the dataset split from the JSON file."""
         self.deterministic_masks: bool = self.split_key in ["val", "test"]
-        """Flag determining whether to use deterministic masks. True for val/test."""
 
-        self.examples: list[tuple[Path, int]] = []
-        """List mapping a global index to a specific file path and slice index within
-        that file."""
-        self.groups: list[int] = []
-        """List of file indices corresponding to each slice, used to ensure slices
-        from the same patient stay in the same fold."""
+        self.examples: list[tuple[Path, int, int, bool]] = []
+        """List of tuples containing file paths, slice indices, fixed seeds for mask
+        generation, and anomaly flags."""
+        self.groups: list[str] = []
+        """List of patient IDs for grouping."""
         self.labels: list[str] = []
-        """List of super-classes corresponding to each slice for stratified
-        splitting."""
+        """List of super class labels for stratification."""
 
-        #  === Load set of files from JSON splits file===
+        # === Load set of files from JSON splits file ===
         with open(split_file, "r") as f:
             split_dict = json.load(f)
 
@@ -87,27 +74,59 @@ class MRIDataset(Dataset):
         file_metadata = {r["file"]: r for r in records}
         file_set = set(file_metadata.keys())
 
-        #  === Collect files ===
+        # === Collect files and apply strict filtering ===
         for file_path in self.data_dir.glob("*.h5"):
             if file_path.name not in file_set:
                 continue
 
             meta = file_metadata[file_path.name]
 
-            artifact_slices = set(meta["artifact_slices"])
+            # Extract flags from JSON
+            artifact_slices = set(meta.get("artifact_slices", []))
+            anomaly_slices = set(meta.get("anomaly_slices", []))
+            has_study_art = meta.get("has_study_level_artifact", False)
+            has_study_anom = meta.get("has_study_level_anomaly", False)
+
+            # -----------------------------------------------------
+            # STUDY-LEVEL FILTERING
+            # -----------------------------------------------------
+            if self.model_type in ["unet", "varnet"]:
+                # Reconstruction training: Drop the entire file if there's a global
+                # artifact
+                if self.split_key == "train" and has_study_art:
+                    continue
 
             with h5py.File(file_path, "r") as f:
                 if "kspace" in f and "reconstruction_rss" in f:
                     num_slices = f["kspace"].shape[0]
                     for slice_idx in range(num_slices):
-                        # Artifact filtering (if enabled)
-                        if not self.use_artifacts and slice_idx in artifact_slices:
-                            continue
+
+                        # Determine label for classification  (anomaly/normal)
+                        is_anomaly = slice_idx in anomaly_slices
+
+                        # -----------------------------------------------------
+                        # SLICE-LEVEL FILTERING
+                        # -----------------------------------------------------
+                        if self.model_type in ["unet", "varnet"]:
+                            # Reconstruction: Skip slices with artifacts
+                            if (
+                                self.split_key == "train"
+                                and slice_idx in artifact_slices
+                            ):
+                                continue
+                        elif self.model_type == "classifier":
+                            # Classification: Skip slices without anomalies if there's
+                            # a study-level anomaly
+                            if not is_anomaly and has_study_anom:
+                                continue
 
                         seed_str = f"{file_path.name}_{slice_idx}"
                         fixed_seed = zlib.crc32(seed_str.encode("utf-8"))
 
-                        self.examples.append((file_path, slice_idx, fixed_seed))
+                        # Append to examples including the anomaly flag
+                        self.examples.append(
+                            (file_path, slice_idx, fixed_seed, is_anomaly)
+                        )
 
                         # Store grouping and stratification metadata directly from JSON
                         self.groups.append(meta["patient_id"])
@@ -117,7 +136,7 @@ class MRIDataset(Dataset):
         return len(self.examples)
 
     def __getitem__(self, idx):
-        file_path, slice_idx, fixed_seed = self.examples[idx]
+        file_path, slice_idx, fixed_seed, is_anomaly = self.examples[idx]
 
         with h5py.File(file_path, "r") as f:
             kspace_slice = f["kspace"][slice_idx]
@@ -133,6 +152,16 @@ class MRIDataset(Dataset):
             return self._prepare_unet_data(
                 kspace_slice, target_image, max_val, current_seed
             )
+        elif self.model_type == "classifier":
+            label_tensor = torch.tensor(1.0 if is_anomaly else 0.0)
+
+            # Using the same input format as U-Net (real-valued, cropped images)
+            data_dict = self._prepare_unet_data(
+                kspace_slice, target_image, max_val, current_seed
+            )
+
+            # Ground truth and the label.
+            return data_dict["target"], label_tensor
         else:
             raise ValueError(f"Unknown model type: {self.model_type}")
 
