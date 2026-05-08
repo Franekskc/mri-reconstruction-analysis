@@ -5,8 +5,8 @@ from pathlib import Path
 
 import typer
 
-from mri_reconstruction_analysis.cli_classif import app as classif_app
-from mri_reconstruction_analysis.cli_recon import app as recon_app
+from mri_reconstruction_analysis.classification.cli_classif import app as classif_app
+from mri_reconstruction_analysis.reconstruction.cli_recon import app as recon_app
 from mri_reconstruction_analysis.const import (
     ANNOTATIONS_FILE,
     DATA_DIR,
