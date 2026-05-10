@@ -1,4 +1,4 @@
-# src/mri_reconstruction_analysis/cli.py
+"""""Command-line interface for MRI reconstruction analysis."""
 
 from enum import Enum
 from pathlib import Path
