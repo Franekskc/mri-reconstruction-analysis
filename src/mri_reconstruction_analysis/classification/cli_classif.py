@@ -28,6 +28,7 @@ class ClassifierModelType(str, Enum):
     resnet50 = "resnet50"
     resnet34 = "resnet34"
     resnet18 = "resnet18"
+    efficientnet_b0 = "efficientnet_b0"
 
 
 @app.command()
@@ -63,15 +64,11 @@ def train(
     split_file_path = DATA_DIR / split_file
 
     typer.echo(f"Loading data splits from {split_file_path}...")
-    train_loader, val_loader, pos_weight = create_dataloaders(
+    train_loader, val_loader = create_dataloaders(
         data_dir=data_dir,
         split_file=split_file_path,
         batch_size=batch_size,
         use_artifacts=use_artifacts,
-    )
-
-    typer.secho(
-        f"Calculated pos_weight for BCE Loss: {pos_weight:.3f}", fg=typer.colors.YELLOW
     )
 
     training_config = {
@@ -164,7 +161,7 @@ def tune(
         wd = trial.suggest_float("weight_decay", 1e-3, 1e-1, log=True)
         batch_size = trial.suggest_categorical("batch_size", [16, 32])
 
-        # --- PARAMETRY FOCAL LOSS ---
+        # --- FOCAL LOSS PARAMETERS ---
         # alpha: 0.50 (balanced), 0.95 (strong focus on anomalies)
         focal_alpha = trial.suggest_float("focal_alpha", 0.50, 0.95)
         # gamma: 1.0 (close to BCE) to 4.0 (strong reduction of penalty for
