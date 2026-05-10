@@ -323,8 +323,7 @@ class SSIMLoss(_Loss):
     """Criterion that measures the Structural Similarity Index Measure (SSIM) loss.
 
     Since raw SSIM is a similarity metric (higher is better), this class
-    inverts and scales it using `Loss = (1.0 - SSIM) / 2.0` so the optimizer
-    can minimize it smoothly in the [0, 1] range.
+    inverts it using `Loss = 1.0 - SSIM` so the optimizer can minimize it.
     """
 
     def __init__(  # noqa: D417
@@ -350,8 +349,8 @@ class SSIMLoss(_Loss):
             target: Target tensor.
 
         Returns:
-            Tensor: Reduced SSIM loss value bounded in [0, 1].
+            Tensor: Reduced SSIM loss value, calculated as 1.0 - SSIM.
         """
         raw_ssim = ssim(input_, target, window_size=self.window_size, reduction="none")
-        loss_val = (1.0 - raw_ssim) / 2.0
+        loss_val = 1.0 - raw_ssim
         return _apply_reduction(loss_val, self.reduction)

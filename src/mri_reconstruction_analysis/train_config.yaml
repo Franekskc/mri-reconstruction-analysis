@@ -1,6 +1,5 @@
 # Common training parameters
 training:
-  loss_type: l1
   epochs: 50
   use_cross_validation: false
   k_folds: 5
@@ -17,22 +16,22 @@ models:
   varnet:
     learning_rate: 0.0003
     weight_decay: 0.0001
-    batch_size: 2
-    validation_interval: 50
+    batch_size: 1
+    validation_interval: 130
     model_specific:
-      num_cascades: 8
+      num_cascades: 12
       sens_chans: 8
       sens_pools: 4
       chans: 18
       pools: 4
     
   unet:
-    learning_rate: 0.00029291252703420457
-    weight_decay: 1.6433446272148657e-05
+    learning_rate: 0.0004627141954699143
+    weight_decay: 1.0438911115268383e-06
     batch_size: 2
-    validation_interval: 300
+    validation_interval: 200
     model_specific:
       in_chans: 1
       out_chans: 1
-      chans: 16
-      num_pool_layers: 5
+      chans: 64
+      num_pool_layers: 3

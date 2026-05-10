@@ -50,27 +50,42 @@ def create_data_splits(
     except Exception as e:
         raise RuntimeError(f"Failed to read CSV file {annotations_file}") from e
 
-    # Identify which slices have artifacts
+    # Identify labels
     artifact_labels = ["Motion artifact", "Possible artifact"]
-
-    df_artifacts = df.filter(
-        pl.col("label").is_in(artifact_labels) & pl.col("slice").is_not_null()
-    )
-
-    artifact_map: dict[str, set[int]] = {}
-    for row in df_artifacts.iter_rows(named=True):
-        fname = row["file"]
-        slc = int(row["slice"])
-        if fname not in artifact_map:
-            artifact_map[fname] = set()
-        artifact_map[fname].add(slc)
-
-    # Anomalies (excluding normal and artifacts)
     normal_labels = ["Normal for age", "Normal variant"]
-    anomaly_files = set(
+
+    # --- PATHOLOGIES (Strictly biological diseases) ---
+    # These drive the Stratification
+    df_slice_pathologies = df.filter(
+        (~pl.col("label").is_in(normal_labels))
+        & (~pl.col("label").is_in(artifact_labels))
+        & pl.col("study_level").eq("No")
+    )
+    pathology_map: dict[str, set[int]] = {}
+    for row in df_slice_pathologies.iter_rows(named=True):
+        fname = row["file"]
+        pathology_map.setdefault(fname, set()).add(int(row["slice"]))
+
+    study_level_pathologies = set(
         df.filter(
             (~pl.col("label").is_in(normal_labels))
             & (~pl.col("label").is_in(artifact_labels))
+            & pl.col("study_level").eq("Yes")
+        )["file"].to_list()
+    )
+
+    # --- ARTIFACTS (Technical issues) ---
+    df_slice_artifacts = df.filter(
+        pl.col("label").is_in(artifact_labels) & pl.col("study_level").eq("No")
+    )
+    artifact_map: dict[str, set[int]] = {}
+    for row in df_slice_artifacts.iter_rows(named=True):
+        fname = row["file"]
+        artifact_map.setdefault(fname, set()).add(int(row["slice"]))
+
+    study_level_artifacts = set(
+        df.filter(
+            pl.col("label").is_in(artifact_labels) & pl.col("study_level").eq("Yes")
         )["file"].to_list()
     )
 
@@ -78,6 +93,9 @@ def create_data_splits(
     patient_ids = []
     stratification_classes = []
     artifact_slices_list = []
+    anomaly_slices_list = []
+    study_art_flags = []
+    study_anom_flags = []
 
     # === Collect metadata from .h5 files ===
     for file_path in data_dir.glob("*.h5"):
@@ -97,19 +115,40 @@ def create_data_splits(
         if target_contrast != "all" and contrast_type != target_contrast:
             continue
 
-        # Determine health status for stratification
-        health_status = "Anomaly" if file_name in anomaly_files else "Normal"
+        # ---------------------------------------------------------
+        # STRATIFICATION LOGIC (Only pathology counts)
+        # ---------------------------------------------------------
+        has_clinical_pathology = (file_name in study_level_pathologies) or (
+            file_name in pathology_map
+        )
+        health_status = "Pathology" if has_clinical_pathology else "Normal"
+        super_class = f"{contrast_type}_{health_status}"
 
+        # ---------------------------------------------------------
+        # JSON DATA LOGIC
+        # ---------------------------------------------------------
+        path_slices = pathology_map.get(file_name, set())
+        art_slices = artifact_map.get(file_name, set())
+
+        # For the classifier, an anomaly is ANY slice with pathology OR artifact
+        combined_anomaly_slices = path_slices.union(art_slices)
+
+        # For global exclusion flags
+        is_study_pathology = file_name in study_level_pathologies
+        is_study_artifact = file_name in study_level_artifacts
+
+        # If a scan has a global pathology OR global artifact, we can't use it for
+        # slice-level classification training because we don't know WHERE the issue is.
+        has_any_study_anomaly = is_study_pathology or is_study_artifact
+
+        # Populate lists
         files.append(file_path.name)
         patient_ids.append(patient_id)
-
-        # Check if this file has any artifact annotations and store the slice indices
-        corrupted_slices = artifact_map.get(file_name, set())
-        artifact_slices_list.append(list(corrupted_slices))
-
-        # Create the Super-Class for stratification
-        super_class = f"{contrast_type}_{health_status}"
         stratification_classes.append(super_class)
+        artifact_slices_list.append(list(art_slices))
+        anomaly_slices_list.append(list(combined_anomaly_slices))
+        study_art_flags.append(is_study_artifact)
+        study_anom_flags.append(has_any_study_anomaly)
 
     # Check if we have any files after filtering
     if not files:
@@ -117,10 +156,14 @@ def create_data_splits(
             f"No files found for the specified contrast ({target_contrast})."
         )
 
+    # Convert to numpy arrays for StratifiedGroupKFold indexing
     files = np.array(files)
     patient_ids = np.array(patient_ids)
     stratification_classes = np.array(stratification_classes)
     artifact_slices_arr = np.array(artifact_slices_list, dtype=object)
+    anomaly_slices_arr = np.array(anomaly_slices_list, dtype=object)
+    study_art_arr = np.array(study_art_flags, dtype=bool)
+    study_anom_arr = np.array(study_anom_flags, dtype=bool)
 
     print(f"Dataset summary: {len(files)} files.")
     unique_classes, counts = np.unique(stratification_classes, return_counts=True)
@@ -143,6 +186,9 @@ def create_data_splits(
         patient_ids = patient_ids[subset_idx]
         stratification_classes = stratification_classes[subset_idx]
         artifact_slices_arr = artifact_slices_arr[subset_idx]
+        anomaly_slices_arr = anomaly_slices_arr[subset_idx]
+        study_art_arr = study_art_arr[subset_idx]
+        study_anom_arr = study_anom_arr[subset_idx]
 
     # === Test Split ===
     n_splits_test = max(2, int(round(1.0 / test_size)))
@@ -166,6 +212,9 @@ def create_data_splits(
     patients_tv = patient_ids[train_val_idx]
     classes_tv = stratification_classes[train_val_idx]
     artifacts_tv = artifact_slices_arr[train_val_idx]
+    anomalies_tv = anomaly_slices_arr[train_val_idx]
+    study_art_tv = study_art_arr[train_val_idx]
+    study_anom_tv = study_anom_arr[train_val_idx]
     dummy_x_tv = np.zeros(len(files_tv))
 
     train_idx_rel, val_idx_rel = next(
@@ -178,6 +227,9 @@ def create_data_splits(
         c_arr: np.ndarray,
         p_arr: np.ndarray,
         art_arr: np.ndarray,
+        anom_arr: np.ndarray,
+        study_art_arr: np.ndarray,
+        study_anom_arr: np.ndarray,
     ) -> list[dict[str, any]]:
         """Format the output as list of dicts.
 
@@ -186,11 +238,13 @@ def create_data_splits(
             f_arr: Array of filenames corresponding to all data.
             c_arr: Array of super-classes corresponding to all data.
             p_arr: Array of patient IDs corresponding to all data.
-            art_arr: Array of lists containing artifact slice indices for each file.
+            art_arr: Array of lists containing artifact slice indices.
+            anom_arr: Array of lists containing combined anomaly slice indices.
+            study_art_arr: Array of booleans for study-level artifacts.
+            study_anom_arr: Array of booleans for study-level combined anomalies.
 
         Returns:
-            list[dict]: dictionary with keys "file", "super_class", "patient_id",
-                "artifact_slices".
+            list[dict]: structured dictionary for JSON output.
         """
         return [
             {
@@ -198,6 +252,9 @@ def create_data_splits(
                 "super_class": str(c_arr[i]),
                 "patient_id": str(p_arr[i]),
                 "artifact_slices": [int(x) for x in art_arr[i]],
+                "anomaly_slices": [int(x) for x in anom_arr[i]],
+                "has_study_level_artifact": bool(study_art_arr[i]),
+                "has_study_level_anomaly": bool(study_anom_arr[i]),
             }
             for i in indices
         ]
@@ -205,13 +262,34 @@ def create_data_splits(
     # === Save to JSON file ===
     split_dict = {
         "train": format_split(
-            train_idx_rel, files_tv, classes_tv, patients_tv, artifacts_tv
+            train_idx_rel,
+            files_tv,
+            classes_tv,
+            patients_tv,
+            artifacts_tv,
+            anomalies_tv,
+            study_art_tv,
+            study_anom_tv,
         ),
         "val": format_split(
-            val_idx_rel, files_tv, classes_tv, patients_tv, artifacts_tv
+            val_idx_rel,
+            files_tv,
+            classes_tv,
+            patients_tv,
+            artifacts_tv,
+            anomalies_tv,
+            study_art_tv,
+            study_anom_tv,
         ),
         "test": format_split(
-            test_idx, files, stratification_classes, patient_ids, artifact_slices_arr
+            test_idx,
+            files,
+            stratification_classes,
+            patient_ids,
+            artifact_slices_arr,
+            anomaly_slices_arr,
+            study_art_arr,
+            study_anom_arr,
         ),
     }
 
