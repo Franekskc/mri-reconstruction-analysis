@@ -13,13 +13,13 @@ def mock_mri_data(tmp_path: Path) -> tuple[Path, Path]:
     """Generate a diverse dummy dataset for splitting and stratification tests.
 
     Creates 40 dummy .h5 files spanning 2 contrasts (AXT1, AXFLAIR),
-    multiple patients, and a CSV with anomalies and artifacts.
+    multiple patients, and a CSV with anomalies, artifacts, and study_level flags.
     """
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     csv_path = tmp_path / "annotations.csv"
 
-    csv_content = "file,slice,label\n"
+    csv_content = "file,slice,label,study_level\n"
 
     for i in range(1, 41):
         contrast = "AXFLAIR" if i <= 20 else "AXT1"
@@ -29,12 +29,21 @@ def mock_mri_data(tmp_path: Path) -> tuple[Path, Path]:
 
         (data_dir / file_name).touch()
 
-        if i % 4 == 0:
-            csv_content += f"{file_name_no_ext},12,Mass\n"
+        if i == 4:
+            # Study-level Pathology
+            csv_content += f"{file_name_no_ext},,Mass,Yes\n"
+        elif i == 5:
+            # Study-level Artifact
+            csv_content += f"{file_name_no_ext},,Motion artifact,Yes\n"
+        elif i % 4 == 0:
+            # Slice-level Pathology
+            csv_content += f"{file_name_no_ext},12,Mass,No\n"
         elif i % 5 == 0:
-            csv_content += f"{file_name_no_ext},5,Motion artifact\n"
+            # Slice-level Artifact
+            csv_content += f"{file_name_no_ext},5,Motion artifact,No\n"
         else:
-            csv_content += f"{file_name_no_ext},0,Normal for age\n"
+            # Normal scan
+            csv_content += f"{file_name_no_ext},0,Normal for age,No\n"
 
     csv_path.write_text(csv_content)
     return data_dir, csv_path
@@ -162,6 +171,10 @@ def test_create_data_splits_json_schema(
     assert isinstance(record["super_class"], str)
     assert isinstance(record["artifact_slices"], list), "Artifact slices must be a list"
 
+    assert isinstance(record["anomaly_slices"], list), "Anomaly slices must be a list"
+    assert isinstance(record["has_study_level_artifact"], bool), "Must be a boolean"
+    assert isinstance(record["has_study_level_anomaly"], bool), "Must be a boolean"
+
 
 def test_create_data_splits_error_handling(tmp_path: Path):
     """Test standard exceptions for bad inputs."""
@@ -179,7 +192,7 @@ def test_create_data_splits_error_handling(tmp_path: Path):
         )
 
     csv_path = tmp_path / "dummy.csv"
-    csv_path.write_text("file,slice,label\n")
+    csv_path.write_text("file,slice,label,study_level\n")
 
     with pytest.raises(ValueError, match="No files found for the specified contrast"):
         create_data_splits(
