@@ -10,7 +10,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F  # noqa: N812
 import torch.optim as optim
-from sklearn.metrics import roc_auc_score
+from sklearn.metrics import roc_auc_score, roc_curve
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
@@ -130,8 +130,8 @@ class ClassifierTrainer:
         return total_loss / len(self.train_loader)
 
     @torch.no_grad()
-    def validate(self) -> tuple[float, float]:
-        """Run validation and return average loss and accuracy."""
+    def validate(self) -> tuple[float, float, float]:
+        """Run validation and return average loss, ROC AUC, and optimal threshold."""
         self.model.eval()
         total_loss = 0.0
 
@@ -156,12 +156,18 @@ class ClassifierTrainer:
 
         # Safeguard for NaN values in predictions
         if np.isnan(all_probs).any():
-            roc_auc = 0.5  # Return a neutral ROC AUC if predictions are invalid
+            roc_auc = 0.5
+            optimal_threshold = 0.5
         else:
+            # ROC AUC
             roc_auc = roc_auc_score(all_labels, all_probs)
 
-        # Return loss and ROC AUC
-        return avg_loss, roc_auc
+            # Calculate optimal threshold using Youden method
+            fpr, tpr, thresholds = roc_curve(all_labels, all_probs)
+            optimal_idx = np.argmax(tpr - fpr)
+            optimal_threshold = float(thresholds[optimal_idx])
+
+        return avg_loss, roc_auc, optimal_threshold
 
     def fit(self, epochs: int, patience: int = 5, trial: optuna.Trial = None) -> float:
         """Train the model with early stopping, W&B logging.
@@ -174,15 +180,15 @@ class ClassifierTrainer:
 
         for epoch in range(1, epochs + 1):
             train_loss = self.train_epoch()
-            val_loss, val_roc_auc = self.validate()  # Odbieramy ROC AUC
+            val_loss, val_roc_auc, optimal_threshold = self.validate()
 
             msg = (
                 f"Epoch {epoch}/{epochs} |"
                 f"Train Loss: {train_loss:.4f} | "
                 f"Val Loss: {val_loss:.4f} | "
-                f"Val ROC AUC: {val_roc_auc:.4f}"
+                f"Val ROC AUC: {val_roc_auc:.4f} | "
+                f"Youden Threshold: {optimal_threshold:.4f}"
             )
-
             print(msg)
 
             wandb.log(
@@ -191,6 +197,7 @@ class ClassifierTrainer:
                     "train/loss": train_loss,
                     "val/loss": val_loss,
                     "val/roc_auc": val_roc_auc,
+                    "val/optimal_threshold": optimal_threshold,
                     "learning_rate": self.optimizer.param_groups[0]["lr"],
                 }
             )
@@ -208,6 +215,11 @@ class ClassifierTrainer:
 
                 save_path = self.save_dir / "best_model.pth"
                 torch.save(self.model.state_dict(), save_path)
+
+                self.config["optimal_threshold"] = optimal_threshold
+                config_path = self.save_dir / "config.json"
+                with open(config_path, "w") as f:
+                    json.dump(self.config, f, indent=4)
 
                 print(f"ROC AUC improved. Saved to {save_path}")
             else:
