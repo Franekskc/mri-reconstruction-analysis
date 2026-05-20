@@ -1,3 +1,5 @@
+"""End-to-End Evaluation Script for MRI Reconstruction and Classification."""
+
 import json
 from pathlib import Path
 from typing import Any
