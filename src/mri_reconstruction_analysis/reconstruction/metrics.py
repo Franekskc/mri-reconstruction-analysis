@@ -242,6 +242,45 @@ def ssim(
     val = ssim_map.mean(dim=(1, 2, 3))
     return _apply_reduction(val, reduction)
 
+def psnr(
+    input_: Tensor,
+    target: Tensor,
+    data_range: float | None = None,
+    reduction: Literal["none", "mean", "sum"] = "none",
+    eps: float = 1e-8,
+) -> Tensor:
+    """Compute the Peak Signal-to-Noise Ratio (PSNR).
+
+    Goal: MAXIMIZE (higher means less noise and better quality).
+
+    Args:
+        input_: Predicted image tensor.
+        target: Ground truth image tensor.
+        data_range: The maximum possible pixel value of the image. If None,
+            it is calculated dynamically from the target tensor per batch.
+        reduction: Reduction method ('none', 'mean', 'sum'). Defaults to "none".
+        eps: Small value to prevent division by zero. Defaults to 1e-8.
+
+    Returns:
+        Tensor: The calculated PSNR value in decibels (dB).
+    """
+    dims_to_reduce = tuple(range(1, input_.dim()))
+
+    # Calculate MSE per batch element
+    mse = torch.mean((input_ - target) ** 2, dim=dims_to_reduce)
+
+    # Determine the maximum value for each image in the batch
+    if data_range is None:
+        # Flatten spatial dimensions to find the max per batch element
+        max_val = target.view(target.shape[0], -1).max(dim=1)[0]
+    else:
+        max_val = torch.tensor(data_range, device=target.device)
+
+    # Compute PSNR in decibels
+    val = 10 * torch.log10((max_val ** 2) / (mse + eps))
+
+    return _apply_reduction(val, reduction)
+
 
 # ==========================================
 # 2. LOSS CLASSES (For Training / Optuna)
