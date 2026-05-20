@@ -2,18 +2,22 @@
 
 from enum import Enum
 from pathlib import Path
+import traceback
 
+import torch
 import typer
 
 from mri_reconstruction_analysis.classification.cli_classif import app as classif_app
-from mri_reconstruction_analysis.reconstruction.cli_recon import app as recon_app
 from mri_reconstruction_analysis.const import (
     ANNOTATIONS_FILE,
     DATA_DIR,
     MRI_FILES_DIR,
+    TIMESTAMP,
     AllowedContrast,
 )
 from mri_reconstruction_analysis.data.data_splitter import create_data_splits
+from mri_reconstruction_analysis.e2e_eval import run_end_to_end_evaluation
+from mri_reconstruction_analysis.reconstruction.cli_recon import app as recon_app
 
 app = typer.Typer(
     help="Main command-line tool for MRI image analysis, reconstruction, and classification."  # noqa: E501
@@ -102,19 +106,62 @@ def generate_split(
 
 @app.command()
 def evaluate(
-    weights_path: Path = typer.Option(
-        ..., help="Path to the .pth file containing model weights."
+    classif_weights: Path = typer.Option(
+        ..., help="Path to the .pth file of the best classification model."
+    ),
+    recon_checkpoints_dir: Path = typer.Option(
+        ..., help="Directory containing reconstruction models (.pth files) to evaluate."
     ),
     data_dir: Path = typer.Option(
         MRI_FILES_DIR, help="Path to the testing data directory."
     ),
+    split_file: str = typer.Option(
+        "data_split_AXT1_full.json", help="JSON splits file."
+    ),
+    batch_size: int = typer.Option(16, help="Batch size for evaluation."),
+    output_csv: Path = typer.Option(
+        f"end_to_end_evaluation_{TIMESTAMP}.csv",
+        help="Where to save the detailed results.",
+    ),
 ):
-    """Evaluate a trained model and calculates metrics."""
+    """End-to-End Evaluation: Test how reconstruction models affect classification."""
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     typer.secho(
-        f"Evaluating model using weights from: {weights_path}",
-        fg=typer.colors.GREEN,
+        f"Starting End-to-End Evaluation on {device}...",
+        fg=typer.colors.MAGENTA,
+        bold=True,
     )
-    typer.secho(f"Testing data: {data_dir}", fg=typer.colors.GREEN)
+
+    split_file_path = DATA_DIR / split_file
+
+    try:
+        df = run_end_to_end_evaluation(
+            classif_weights=classif_weights,
+            recon_checkpoints_dir=recon_checkpoints_dir,
+            data_dir=data_dir,
+            split_file_path=split_file_path,
+            batch_size=batch_size,
+            output_csv=output_csv,
+            device=device,
+        )
+
+        typer.secho(
+            f"\nEvaluation complete! Detailed log saved to: {output_csv}",
+            fg=typer.colors.GREEN,
+            bold=True,
+        )
+
+        # Summary
+        summary = df.groupby("Recon_Model")[
+            ["SSIM", "Orig_Prob", "Recon_Prob", "Conf_Diff"]
+        ].mean()
+        typer.echo("\n--- Quick Summary (Averages) ---")
+        typer.echo(summary.to_string())
+
+    except Exception as e:
+        typer.secho(f"\nEvaluation failed: {e}", fg=typer.colors.RED, bold=True)
+        typer.secho(traceback.format_exc(), fg=typer.colors.RED)
+        raise typer.Exit(code=1) from e
 
 
 if __name__ == "__main__":

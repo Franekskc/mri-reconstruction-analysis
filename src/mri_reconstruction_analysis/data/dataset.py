@@ -37,6 +37,7 @@ class MRIDataset(Dataset):
         split_key: Literal["train", "val", "test", "train_val"],
         acceleration: int = 4,
         center_fraction: float = 0.08,
+        recon_model: str = "unet",
     ):
         self.data_dir: Path = data_dir
         """The base directory where the dataset files are located."""
@@ -51,6 +52,8 @@ class MRIDataset(Dataset):
         self.split_key: str = split_key
         """Key to select the dataset split from the JSON file."""
         self.deterministic_masks: bool = self.split_key in ["val", "test"]
+        """Reconstruction model."""
+        self.recon_model = recon_model.lower()
 
         self.examples: list[tuple[Path, int, int, bool]] = []
         """List of tuples containing file paths, slice indices, fixed seeds for mask
@@ -100,7 +103,6 @@ class MRIDataset(Dataset):
                 if "kspace" in f and "reconstruction_rss" in f:
                     num_slices = f["kspace"].shape[0]
                     for slice_idx in range(num_slices):
-
                         # Determine label for classification  (anomaly/normal)
                         is_anomaly = slice_idx in anomaly_slices
 
@@ -114,7 +116,7 @@ class MRIDataset(Dataset):
                         ):
                             # Reconstruction: Skip slices with artifacts
                             continue
-                        if self.model_type == "classifier":
+                        if self.model_type in ["classifier", "end_to_end"]:
                             # Classification: Skip slices without anomalies if there's
                             # a study-level anomaly
                             if not is_anomaly and has_study_anom:
@@ -162,6 +164,33 @@ class MRIDataset(Dataset):
 
             # Ground truth and the label.
             return data_dict["target"], label_tensor
+
+        elif self.model_type == "end_to_end":
+            label_tensor = torch.tensor(1.0 if is_anomaly else 0.0)
+
+            unet_data = self._prepare_unet_data(
+                kspace_slice, target_image, max_val, current_seed
+            )
+
+            data_dict = {
+                "file_name": file_path.name,
+                "slice_idx": slice_idx,
+                "target": unet_data["target"],
+                "label": label_tensor,
+            }
+
+            if self.recon_model == "unet":
+                data_dict["unet_input"] = unet_data["input_image"]
+
+            elif self.recon_model == "varnet":
+                varnet_data = self._prepare_varnet_data(
+                    kspace_slice, target_image, current_seed
+                )
+                data_dict["varnet_kspace"] = varnet_data["masked_kspace"]
+                data_dict["varnet_mask"] = varnet_data["mask"]
+                data_dict["varnet_num_low_freq"] = varnet_data["num_low_frequencies"]
+
+            return data_dict
         else:
             raise ValueError(f"Unknown model type: {self.model_type}")
 

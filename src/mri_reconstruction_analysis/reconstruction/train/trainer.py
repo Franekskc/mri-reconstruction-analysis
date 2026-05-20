@@ -156,6 +156,15 @@ class MRITrainer:
             reinit="finish_previous",  # for Optuna
         )
 
+        safe_batch_size = self.model_cfg["batch_size"]
+        if self.active_model == "varnet" and safe_batch_size > 1:
+            print(
+                "\nWARNING: VarNet model does not support batch_size > 1 "
+                "due to a variable number of coils. "
+                f"Overriding from {safe_batch_size} to 1."
+            )
+            safe_batch_size = 1
+
         if not use_cv:
             print(f"\n{'=' * 20} STANDARD TRAINING (HOLD-OUT) {'=' * 20}")
 
@@ -180,10 +189,10 @@ class MRITrainer:
             )
 
             train_loader = DataLoader(
-                train_dataset, batch_size=self.model_cfg["batch_size"], shuffle=True
+                train_dataset, batch_size=safe_batch_size, shuffle=True
             )
             val_loader = DataLoader(
-                val_dataset, batch_size=self.model_cfg["batch_size"], shuffle=False
+                val_dataset, batch_size=safe_batch_size, shuffle=False
             )
 
             best_loss = self._run_single_fold(
@@ -232,12 +241,12 @@ class MRITrainer:
 
                 train_loader = DataLoader(
                     train_dataset,
-                    batch_size=self.model_cfg["batch_size"],
+                    batch_size=safe_batch_size,
                     sampler=SubsetRandomSampler(train_ids),
                 )
                 val_loader = DataLoader(
                     val_dataset,
-                    batch_size=self.model_cfg["batch_size"],
+                    batch_size=safe_batch_size,
                     sampler=SubsetRandomSampler(val_ids),
                 )
 
