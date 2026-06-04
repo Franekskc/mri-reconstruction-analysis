@@ -56,22 +56,7 @@ class MRITrainer:
 
         # === Loss function selection ===
         criterion = self.config["loss_type"]
-        if criterion == "mse":
-            self.loss_fn = nn.MSELoss()
-        elif criterion == "l1":
-            self.loss_fn = nn.L1Loss()
-        elif criterion == "nmse":
-            self.loss_fn = NMSELoss()
-        elif criterion == "rlne":
-            self.loss_fn = RLNELoss()
-        elif criterion == "hfen":
-            self.loss_fn = HFENLoss()
-        elif criterion == "ncc":
-            self.loss_fn = NCCLoss()
-        elif criterion == "ssim":
-            self.loss_fn = SSIMLoss()
-        else:
-            raise ValueError(f"Unsupported criterion: {criterion}")
+        self.loss_fn = get_loss_function(criterion)
 
         # === Create a dedicated experiment directory ===
         exp_name: str = self.config["experiment_name"]

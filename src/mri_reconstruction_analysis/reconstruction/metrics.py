@@ -393,3 +393,35 @@ class SSIMLoss(_Loss):
         raw_ssim = ssim(input_, target, window_size=self.window_size, reduction="none")
         loss_val = 1.0 - raw_ssim
         return _apply_reduction(loss_val, self.reduction)
+
+
+def get_loss_function(criterion: str) -> nn.Module:
+    """Instantiate the correct loss module.
+
+    Args:
+        criterion: The name of the loss function.
+
+    Returns:
+        An instance of the requested PyTorch loss module.
+
+    Raises:
+        ValueError: If the provided criterion is not supported.
+    """
+    criterion = criterion.lower().strip()
+
+    if criterion == "mse":
+        return nn.MSELoss()
+    elif criterion == "l1":
+        return nn.L1Loss()
+    elif criterion == "nmse":
+        return NMSELoss()
+    elif criterion == "rlne":
+        return RLNELoss()
+    elif criterion == "hfen":
+        return HFENLoss()
+    elif criterion == "ncc":
+        return NCCLoss()
+    elif criterion == "ssim":
+        return SSIMLoss()
+    else:
+        raise ValueError(f"Unsupported criterion: {criterion}")
