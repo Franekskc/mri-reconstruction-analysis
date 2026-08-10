@@ -129,7 +129,7 @@ def tune(
     num_workers: int = typer.Option(4, help="Number of workers for DataLoader."),
     use_artifacts: bool = typer.Option(True, help="Include scans with artifacts."),
 ):
-    """Run Optuna HPO to find the best hyperparameters for the LoRA classifier."""
+    """Run Optuna HPO to find the best hyperparameters for the classifier."""
     typer.secho(
         "Starting Optuna Hyperparameter Optimization...",
         fg=typer.colors.MAGENTA,
@@ -220,7 +220,7 @@ def tune(
 
     study = optuna.create_study(
         direction="maximize",
-        study_name="resnet-lora-tuning",
+        study_name="classifier-tuning",
         pruner=MedianPruner(n_warmup_steps=3),
     )
 

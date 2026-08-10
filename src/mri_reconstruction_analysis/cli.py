@@ -1,10 +1,11 @@
 """Command-line interface for MRI reconstruction analysis."""
 
+import traceback
 from enum import Enum
 from pathlib import Path
 import logging
-import traceback
 
+import polars as pl
 import torch
 import typer
 
@@ -121,6 +122,9 @@ def evaluate(
     split_file: str = typer.Option(
         "data_split_AXT1_full.json", help="JSON splits file."
     ),
+    annotations_path: Path = typer.Option(
+        ANNOTATIONS_FILE, help="Path to the CSV annotation file."
+    ),
     batch_size: int = typer.Option(16, help="Batch size for evaluation."),
     output_csv: Path = typer.Option(
         f"end_to_end_evaluation_{TIMESTAMP}.csv",
@@ -143,6 +147,7 @@ def evaluate(
             recon_checkpoints_dir=recon_checkpoints_dir,
             data_dir=data_dir,
             split_file_path=split_file_path,
+            annotations_path=annotations_path,
             batch_size=batch_size,
             output_csv=output_csv,
             device=device,
@@ -155,11 +160,11 @@ def evaluate(
         )
 
         # Summary
-        summary = df.groupby("Recon_Model")[
-            ["SSIM", "Orig_Prob", "Recon_Prob", "Conf_Diff"]
-        ].mean()
+        summary = df.group_by("Recon_Model").agg(
+            pl.col(["SSIM", "Orig_Prob", "Recon_Prob", "Conf_Diff"]).mean()
+        )
         typer.echo("\n--- Quick Summary (Averages) ---")
-        typer.echo(summary.to_string())
+        typer.echo(str(summary))
 
     except Exception as e:
         typer.secho(f"\nEvaluation failed: {e}", fg=typer.colors.RED, bold=True)
