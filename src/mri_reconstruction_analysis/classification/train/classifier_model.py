@@ -1,5 +1,6 @@
 """Module defining the Classifier model and data loading utilities for training."""
 
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,8 @@ from torchvision.models import (
 )
 
 from mri_reconstruction_analysis.data.dataset import MRIDataset
+
+logger = logging.getLogger(__name__)
 
 
 class MRIAnomalyClassifierTransfer(nn.Module):
@@ -160,7 +163,7 @@ class MRIAnomalyClassifierTransfer(nn.Module):
             f"all params: {all_params:,d} || "
             f"trainable%: {percent:.4f}"
         )
-        print(msg)
+        logger.info(msg)
 
 
 def create_dataloaders(

@@ -1,9 +1,12 @@
 """Early stopping mechanism to halt training when validation loss stops improving."""
 
+import logging
 from pathlib import Path
 
 import torch
 import torch.nn as nn
+
+logger = logging.getLogger(__name__)
 
 
 class EarlyStopping:
@@ -59,7 +62,7 @@ class EarlyStopping:
         elif val_loss > self.best_loss - self.min_delta:
             self.counter += 1
             counter_text = f"{self.counter}/{self.patience}"
-            print(f"\nNo improvement. Early stopping counter: {counter_text}")
+            logger.info("No improvement. Early stopping counter: %s", counter_text)
             if self.counter >= self.patience:
                 self.early_stop = True
 
@@ -82,7 +85,7 @@ class EarlyStopping:
         # === Remove the old model if it exists ===
         if self.current_model_path is not None and self.current_model_path.exists():
             self.current_model_path.unlink()
-            print(f"\nRemoved old checkpoint: {self.current_model_path.name}")
+            logger.info("Removed old checkpoint: %s", self.current_model_path.name)
 
         # === Generate a new dynamic filename ===
         new_filename = (
@@ -92,6 +95,6 @@ class EarlyStopping:
         new_path = self.save_dir / new_filename
 
         # === Save the new model and update the path ===
-        print(f"\nSaving new best model: {new_filename}")
+        logger.info("Saving new best model: %s", new_filename)
         torch.save(model.state_dict(), new_path)
         self.current_model_path = new_path

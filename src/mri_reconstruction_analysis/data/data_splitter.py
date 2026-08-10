@@ -7,6 +7,7 @@ The resulting splits are saved in a JSON file.
 """
 
 import json
+import logging
 from pathlib import Path
 
 import numpy as np
@@ -14,6 +15,8 @@ import polars as pl
 from sklearn.model_selection import StratifiedGroupKFold
 
 from mri_reconstruction_analysis.const import SEED, AllowedContrast
+
+logger = logging.getLogger(__name__)
 
 
 def create_data_splits(
@@ -165,10 +168,10 @@ def create_data_splits(
     study_art_arr = np.array(study_art_flags, dtype=bool)
     study_anom_arr = np.array(study_anom_flags, dtype=bool)
 
-    print(f"Dataset summary: {len(files)} files.")
+    logger.info("Dataset summary: %s files.", len(files))
     unique_classes, counts = np.unique(stratification_classes, return_counts=True)
     for c, count in zip(unique_classes, counts, strict=True):
-        print(f" - {c}: {count} files")
+        logger.info(" - %s: %s files", c, count)
 
     # === Subset Reduction (Optional) ===
     if subset_fraction < 1.0:
