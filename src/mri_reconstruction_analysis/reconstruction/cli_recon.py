@@ -14,6 +14,9 @@ from mri_reconstruction_analysis.const import (
     TIMESTAMP,
     TRAIN_CONFIG_FILE,
 )
+from mri_reconstruction_analysis.reconstruction.train.pix2pix.p2p_trainer import (
+    Pix2PixTrainer,
+)
 from mri_reconstruction_analysis.reconstruction.train.trainer import MRITrainer
 
 app = typer.Typer(help="Main command-line tool for MRI image reconstruction.")
@@ -24,6 +27,7 @@ class ModelType(str, Enum):
 
     unet = "unet"
     varnet = "varnet"
+    pix2pix = "pix2pix"
 
 
 class LossType(str, Enum):
@@ -76,7 +80,11 @@ def train(
     config["split_file"] = str(split_file)
     config["loss_type"] = loss_type.value
 
-    trainer = MRITrainer(config)
+    if model.value == "pix2pix":
+        trainer = Pix2PixTrainer(config)
+    else:
+        trainer = MRITrainer(config)
+
     trainer.train()
 
 
@@ -153,9 +161,7 @@ def tune(
         lr = trial.suggest_float("learning_rate", 1e-5, 1e-2, log=True)
         weight_decay = trial.suggest_float("weight_decay", 1e-6, 1e-2, log=True)
 
-        # Override the values in the config
         trial_config["models"][model.value]["learning_rate"] = lr
-        trial_config["models"][model.value]["weight_decay"] = weight_decay
 
         if model.value == "varnet":
             cascades = trial.suggest_int("num_cascades", 4, 12, step=2)
@@ -165,6 +171,7 @@ def tune(
             trial_config["models"]["varnet"]["num_cascades"] = cascades
             trial_config["models"]["varnet"]["model_specific"]["chans"] = chans
             trial_config["models"]["varnet"]["model_specific"]["pools"] = pools
+            trial_config["models"][model.value]["weight_decay"] = weight_decay
         elif model.value == "unet":
             chans = trial.suggest_categorical("chans", [16, 32, 64])
             pools = trial.suggest_int("num_pool_layers", 3, 5)
@@ -172,12 +179,26 @@ def tune(
 
             trial_config["models"]["unet"]["model_specific"]["chans"] = chans
             trial_config["models"]["unet"]["model_specific"]["num_pool_layers"] = pools
+            trial_config["models"][model.value]["weight_decay"] = weight_decay
+        elif model.value == "pix2pix":
+            batch_size = trial.suggest_categorical("batch_size", [1])
+            lambda_pixel = trial.suggest_float("lambda_pixel", 10.0, 200.0)
+
+            trial_config["models"]["pix2pix"]["lambda_pixel"] = lambda_pixel
+            trial_config["models"][model.value]["batch_size"] = batch_size
 
         trial_config["models"][model.value]["batch_size"] = batch_size
 
         typer.secho(f"\n--- Starting Trial {trial.number} ---", fg=typer.colors.YELLOW)
 
-        trainer = MRITrainer(trial_config)
+        # ==========================================
+        # DYNAMIC TRAINER INSTANTIATION
+        # ==========================================
+        if model.value == "pix2pix":
+            trainer = Pix2PixTrainer(trial_config)
+        else:
+            trainer = MRITrainer(trial_config)
+
         try:
             val_loss = trainer.train()
             return val_loss

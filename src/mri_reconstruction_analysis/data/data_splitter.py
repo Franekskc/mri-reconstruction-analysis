@@ -173,27 +173,7 @@ def create_data_splits(
     for c, count in zip(unique_classes, counts, strict=True):
         logger.info(" - %s: %s files", c, count)
 
-    # === Subset Reduction (Optional) ===
-    if subset_fraction < 1.0:
-        n_splits_subset = max(2, int(round(1.0 / subset_fraction)))
-        sgkf_subset = StratifiedGroupKFold(
-            n_splits=n_splits_subset, shuffle=True, random_state=SEED
-        )
-        dummy_x = np.zeros(len(files))
-
-        _, subset_idx = next(
-            sgkf_subset.split(X=dummy_x, y=stratification_classes, groups=patient_ids)
-        )
-
-        files = files[subset_idx]
-        patient_ids = patient_ids[subset_idx]
-        stratification_classes = stratification_classes[subset_idx]
-        artifact_slices_arr = artifact_slices_arr[subset_idx]
-        anomaly_slices_arr = anomaly_slices_arr[subset_idx]
-        study_art_arr = study_art_arr[subset_idx]
-        study_anom_arr = study_anom_arr[subset_idx]
-
-    # === Test Split ===
+    # === Extract the global TEST split ===
     n_splits_test = max(2, int(round(1.0 / test_size)))
     sgkf_test = StratifiedGroupKFold(
         n_splits=n_splits_test, shuffle=True, random_state=SEED
@@ -204,13 +184,7 @@ def create_data_splits(
         sgkf_test.split(X=dummy_x, y=stratification_classes, groups=patient_ids)
     )
 
-    # === Extract Validation Set from Train_Val ===
-    relative_val_size = val_size / (1.0 - test_size)
-    n_splits_val = max(2, int(round(1.0 / relative_val_size)))
-    sgkf_val = StratifiedGroupKFold(
-        n_splits=n_splits_val, shuffle=True, random_state=SEED
-    )
-
+    # Isolate the Train/Val pool
     files_tv = files[train_val_idx]
     patients_tv = patient_ids[train_val_idx]
     classes_tv = stratification_classes[train_val_idx]
@@ -218,10 +192,40 @@ def create_data_splits(
     anomalies_tv = anomaly_slices_arr[train_val_idx]
     study_art_tv = study_art_arr[train_val_idx]
     study_anom_tv = study_anom_arr[train_val_idx]
-    dummy_x_tv = np.zeros(len(files_tv))
+
+    # === Subset reduction (applied only to the Train/Val pool) ===
+    if subset_fraction < 1.0:
+        n_splits_subset = max(2, int(round(1.0 / subset_fraction)))
+        sgkf_subset = StratifiedGroupKFold(
+            n_splits=n_splits_subset, shuffle=True, random_state=SEED
+        )
+        dummy_x_tv = np.zeros(len(files_tv))
+
+        # Split the Train/Val pool to reduce its size
+        _, subset_idx = next(
+            sgkf_subset.split(X=dummy_x_tv, y=classes_tv, groups=patients_tv)
+        )
+
+        # Overwrite the Train/Val pool with the reduced subset
+        files_tv = files_tv[subset_idx]
+        patients_tv = patients_tv[subset_idx]
+        classes_tv = classes_tv[subset_idx]
+        artifacts_tv = artifacts_tv[subset_idx]
+        anomalies_tv = anomalies_tv[subset_idx]
+        study_art_tv = study_art_tv[subset_idx]
+        study_anom_tv = study_anom_tv[subset_idx]
+
+    # === Final train/val split ===
+    # Calculate relative validation size from the remaining pool
+    relative_val_size = val_size / (1.0 - test_size)
+    n_splits_val = max(2, int(round(1.0 / relative_val_size)))
+    sgkf_val = StratifiedGroupKFold(
+        n_splits=n_splits_val, shuffle=True, random_state=SEED
+    )
+    dummy_x_tv_final = np.zeros(len(files_tv))
 
     train_idx_rel, val_idx_rel = next(
-        sgkf_val.split(X=dummy_x_tv, y=classes_tv, groups=patients_tv)
+        sgkf_val.split(X=dummy_x_tv_final, y=classes_tv, groups=patients_tv)
     )
 
     def format_split(

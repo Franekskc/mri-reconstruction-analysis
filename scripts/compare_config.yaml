@@ -1,0 +1,9 @@
+data_dir: data/files
+split_file: data/data_split_AXT1_full.json
+split_key: test
+acceleration: 4
+slice_index: 4
+trial_dirs:
+  - checkpoints/...
+show_plot: true
+output_path: results/reconstruction_comparison.png
