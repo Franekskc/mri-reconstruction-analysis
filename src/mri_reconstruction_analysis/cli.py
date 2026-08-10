@@ -2,6 +2,7 @@
 
 from enum import Enum
 from pathlib import Path
+import logging
 import traceback
 
 import torch
@@ -18,6 +19,8 @@ from mri_reconstruction_analysis.const import (
 from mri_reconstruction_analysis.data.data_splitter import create_data_splits
 from mri_reconstruction_analysis.e2e_eval import run_end_to_end_evaluation
 from mri_reconstruction_analysis.reconstruction.cli_recon import app as recon_app
+
+logging.basicConfig(level=logging.INFO, format="%(message)s", force=True)
 
 app = typer.Typer(
     help="Main command-line tool for MRI image analysis, reconstruction, and classification."  # noqa: E501

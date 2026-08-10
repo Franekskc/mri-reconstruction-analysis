@@ -1,6 +1,7 @@
 """End-to-End Evaluation Script for MRI Reconstruction and Classification."""
 
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,9 @@ from mri_reconstruction_analysis.reconstruction.metrics import (
 )
 
 
+logger = logging.getLogger(__name__)
+
+
 def run_end_to_end_evaluation(
     classif_weights: Path,
     recon_checkpoints_dir: Path,
@@ -36,7 +40,7 @@ def run_end_to_end_evaluation(
 ) -> pd.DataFrame:
     """Evaluate the reconstruction and classification pipeline."""
     # Load Classification Model
-    print(f"Loading Classification Model from {classif_weights}...")
+    logger.info("Loading Classification Model", path=classif_weights)
     classif_config_path = classif_weights.parent / "config.json"
 
     with open(classif_config_path, "r") as f:
@@ -44,7 +48,7 @@ def run_end_to_end_evaluation(
     model_name = config["model"]
     optimal_threshold = config.get("optimal_threshold", 0.5)
 
-    print(f"Using classification threshold: {optimal_threshold:.4f}")
+    logger.info("Using classification threshold", threshold=round(optimal_threshold, 4))
 
     classifier = MRIAnomalyClassifierTransfer(model_name=model_name, num_classes=1)
     classifier.load_state_dict(torch.load(classif_weights, map_location=device))
@@ -59,7 +63,7 @@ def run_end_to_end_evaluation(
         )
 
     # Load Test Dataset
-    print("Loading Test Dataset...")
+    logger.info("Loading Test Dataset...")
     test_dataset = MRIDataset(
         data_dir=data_dir,
         model_type="end_to_end",
@@ -74,7 +78,7 @@ def run_end_to_end_evaluation(
     with torch.no_grad():
         for recon_path in recon_model_paths:
             recon_id = recon_path.parent.name
-            print(f"\n--- Evaluating Recon Model: {recon_id} ---")
+            logger.info("Evaluating Reconstruction Model", model_id=recon_id)
 
             recon_config_path = recon_path.parent / "config.yaml"
             with open(recon_config_path, "r", encoding="utf-8") as f:
