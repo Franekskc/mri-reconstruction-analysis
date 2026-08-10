@@ -1,10 +1,11 @@
 """Full reference image quality assessment (IQA) metrics and losses."""
+
 import math
 from typing import Literal
 
 import torch
 import torch.nn.functional as F  # noqa: N812
-from torch import Tensor
+from torch import Tensor, nn
 from torch.nn.modules.loss import _Loss
 
 # ==========================================
@@ -242,6 +243,7 @@ def ssim(
     val = ssim_map.mean(dim=(1, 2, 3))
     return _apply_reduction(val, reduction)
 
+
 def psnr(
     input_: Tensor,
     target: Tensor,
@@ -277,7 +279,7 @@ def psnr(
         max_val = torch.tensor(data_range, device=target.device)
 
     # Compute PSNR in decibels
-    val = 10 * torch.log10((max_val ** 2) / (mse + eps))
+    val = 10 * torch.log10((max_val**2) / (mse + eps))
 
     return _apply_reduction(val, reduction)
 

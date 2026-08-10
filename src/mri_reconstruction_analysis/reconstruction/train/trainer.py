@@ -7,6 +7,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 import torch.optim as optim
+import wandb
 import yaml
 from fastmri.data.transforms import center_crop
 from fastmri.models import Unet, VarNet
@@ -14,16 +15,9 @@ from sklearn.model_selection import StratifiedGroupKFold
 from torch.utils.data import DataLoader, SubsetRandomSampler
 from tqdm.auto import tqdm
 
-import wandb
 from mri_reconstruction_analysis.const import BASE_SAVE_DIR
 from mri_reconstruction_analysis.data.dataset import MRIDataset
-from mri_reconstruction_analysis.reconstruction.metrics import (
-    HFENLoss,
-    NCCLoss,
-    NMSELoss,
-    RLNELoss,
-    SSIMLoss,
-)
+from mri_reconstruction_analysis.reconstruction.metrics import get_loss_function
 from mri_reconstruction_analysis.reconstruction.train.early_stopping import (
     EarlyStopping,
 )

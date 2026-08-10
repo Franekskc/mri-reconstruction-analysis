@@ -1,4 +1,4 @@
-"""""Command-line interface for MRI reconstruction analysis."""
+"""Command-line interface for MRI reconstruction analysis."""
 
 from enum import Enum
 from pathlib import Path

@@ -1,31 +1,10 @@
-from __future__ import annotations
+"""Utility functions for MRI reconstruction data processing."""
 
-"""Utility functions for MRI reconstruction data processing.
-
-This module provides small helpers used by the training/evaluation pipelines.
-It is defensive about optional heavy dependencies such as fastmri and torch.
-"""
-
+import fastmri
 import numpy as np
-
-# Optional heavy imports — provide clearer runtime error messages if missing.
-try:
-    import torch
-    import fastmri
-    from fastmri.data.subsample import EquispacedMaskFractionFunc
-    from fastmri.data.transforms import to_tensor
-except Exception:  # pragma: no cover - runtime check
-    torch = None  # type: ignore
-    fastmri = None  # type: ignore
-    EquispacedMaskFractionFunc = None  # type: ignore
-
-    def to_tensor(*_args, **_kwargs):
-        raise RuntimeError(
-            "fastmri (or its transforms) is not available in this environment. "
-            "Install the fastmri package to use simulate_undersampling/generate_mask."
-        )
-
-__all__ = ["center_crop_numpy", "generate_mask", "simulate_undersampling"]
+import torch
+from fastmri.data.subsample import EquispacedMaskFractionFunc
+from fastmri.data.transforms import to_tensor
 
 
 def center_crop_numpy(data: np.ndarray, shape: tuple[int, int]) -> np.ndarray:
@@ -76,12 +55,6 @@ def generate_mask(
         tuple[torch.Tensor, int]: A tuple containing the undersampling mask tensor
             and the number of center frequencies retained.
     """
-    if EquispacedMaskFractionFunc is None:
-        raise RuntimeError(
-            "fastmri.data.subsample.EquispacedMaskFractionFunc is not available. "
-            "Install fastmri to generate undersampling masks."
-        )
-
     mask_func = EquispacedMaskFractionFunc(
         center_fractions=[center_fraction], accelerations=[acceleration], seed=seed
     )
@@ -109,11 +82,6 @@ def simulate_undersampling(
         np.ndarray: The root-sum-of-squares (RSS) image after undersampling and
             cropping.
     """
-    if to_tensor is None or fastmri is None or torch is None:
-        raise RuntimeError(
-            "simulate_undersampling requires fastmri and torch. Install the required packages."
-        )
-
     kspace_torch = to_tensor(kspace_slice)
 
     mask, _ = generate_mask(
