@@ -1,10 +1,10 @@
 # Common training parameters
 training:
-  epochs: 50
+  epochs: 200
   use_cross_validation: false
   k_folds: 5
   early_stopping:
-    patience: 20
+    patience: 10
     min_delta: 0.0
 
 mri_params:
@@ -17,7 +17,7 @@ models:
     learning_rate: 0.0003
     weight_decay: 0.0001
     batch_size: 1
-    validation_interval: 130
+    validation_interval: 200
     model_specific:
       num_cascades: 12
       sens_chans: 8
@@ -26,12 +26,18 @@ models:
       pools: 4
     
   unet:
-    learning_rate: 0.0004627141954699143
-    weight_decay: 1.0438911115268383e-06
-    batch_size: 2
-    validation_interval: 200
+    batch_size: 4
+    learning_rate: 0.0012219632135381433
     model_specific:
-      in_chans: 1
-      out_chans: 1
       chans: 64
-      num_pool_layers: 3
+      in_chans: 1
+      num_pool_layers: 4
+      out_chans: 1
+    validation_interval: 200
+    weight_decay: 0.0008060694724749089
+
+  pix2pix:
+    batch_size: 1
+    lambda_pixel: 199.304827650668
+    learning_rate: 0.00017600733640431206
+    model_specific:
